@@ -410,12 +410,15 @@
 		if (dPart(a) === dPart(b)) return `${esc(dPart(a))}, from ${esc(tPart(a))}`;
 		return `${esc(dPart(a))} to ${esc(dPart(b))}${same ? `, ${esc(tPart(a))} each evening` : ''}`;
 	};
+	// Two clearly separate lines: registration (from - to) and the tournament itself (from - to).
+	const regLine = (t) => t.status === 'registration' ? `📝 <b>Registration:</b> open now${t.regClose ? ` until ${esc(dPart(t.regClose.label))}, ${esc(tPart(t.regClose.label))}` : ''}` : '📝 <b>Registration:</b> closed';
+	const playLine = (t) => whenText(t) ? `🏆 <b>Tournament:</b> ${whenText(t)}` : '';
 	const statusText = (t) => t.status === 'registration' ? (t.regClose ? `Registration open until ${esc(dPart(t.regClose.label))}, ${esc(tPart(t.regClose.label))}` : 'Registration open') : t.status === 'running' ? 'Playing round ' + t.round : 'Finished';
 	const prizeList = (t) => [0, 1, 2].map((i) => prizeText(t, i) && `${['🥇', '🥈', '🥉'][i]} ${esc(prizeText(t, i))}`).filter(Boolean).join(' · ');
 	async function tournamentsView() {
 		const r = await get('tournaments');
 		view.innerHTML = `<div class="card"><h2>🏅 Tournaments</h2><div class="list">${r.tournaments.map((t) => `<div class="item"><div class="who"><b><a href="#t=${t.id}">${esc(t.name)}</a></b>
-			<small>${whenText(t) ? `📅 ${whenText(t)}<br>` : ''}${statusText(t)} · ${t.players}/${t.maxPlayers} players · ${t.entryTokens ? `Entry ${t.entryTokens} tokens` : 'Free entry'}${t.room === 'executive' ? ' · Executive' : ''}${prizeList(t) ? `<br>${prizeList(t)}` : ''}</small></div>
+			<small class="tlines"><span>${regLine(t)}</span>${playLine(t) ? `<span>${playLine(t)}</span>` : ''}<span>${t.status === 'registration' ? '' : statusText(t) + ' · '}${t.players}/${t.maxPlayers} players · ${t.entryTokens ? `Entry ${t.entryTokens} tokens` : 'Free entry'}${t.room === 'executive' ? ' · Executive' : ''}</span>${prizeList(t) ? `<span>${prizeList(t)}</span>` : ''}</small></div>
 			${t.status === 'registration' && me ? (t.joined ? `<button class="small" data-leave="${t.id}">Leave</button>` : `<button class="small primary" data-join="${t.id}">Join</button>`) : `<a href="#t=${t.id}">View</a>`}</div>`).join('') || '<p class="muted">No tournaments yet. Watch this space!</p>'}</div></div>`;
 		view.onclick = async (e) => {
 			const b = e.target.closest('button'); if (!b) return;
@@ -441,9 +444,9 @@
 			}
 		}
 		const rname = (n) => { const left = Math.max(...Object.keys(rounds).map(Number)) - n; return left === 0 && t.status === 'finished' ? 'Final' : `Round ${n}`; };
-		view.innerHTML = `<div class="card"><h2>${esc(t.name)}</h2><p class="muted" style="margin-top:0">${whenText(t) ? `📅 ${whenText(t)} · ` : ''}${statusText(t)} · ${t.entryTokens ? `Entry ${t.entryTokens} tokens` : 'Free entry'} · Knockout</p>${prizeList(t) ? `<p class="prizes">${prizeList(t)}</p>` : ''}
+		view.innerHTML = `<div class="card"><h2>${esc(t.name)}</h2><p class="muted tlines" style="margin-top:0"><span>${regLine(t)}</span>${playLine(t) ? `<span>${playLine(t)}</span>` : ''}<span>${t.status === 'registration' ? '' : statusText(t) + ' · '}${t.entryTokens ? `Entry ${t.entryTokens} tokens` : 'Free entry'} · Knockout</span></p>${prizeList(t) ? `<p class="prizes">${prizeList(t)}</p>` : ''}
 			${myNext ? `<div class="notice">${myNext}</div>` : ''}
-			${t.schedule.length ? `<details class="sched" ${t.status !== 'finished' ? 'open' : ''}><summary>Schedule (Nigerian time)</summary><ol class="plain">${t.schedule.map((s, i) => `<li class="${t.status === 'running' && t.round === s.round ? 'now' : ''}">${i + 1 === t.schedule.length ? 'Final and 3rd place' : i + 2 === t.schedule.length ? 'Semi-finals' : 'Round ' + s.round}: <b>${esc(s.label)}</b></li>`).join('')}</ol>${t.regClose && t.status === 'registration' ? `<small class="muted">Registration closes ${esc(t.regClose.label)}. The draw is made then and every player gets an email with their opponent and time.</small>` : ''}</details>` : ''}
+			${t.schedule.length ? `<details class="sched" ${t.status !== 'finished' ? 'open' : ''}><summary>Schedule (Nigerian time)</summary><ol class="plain">${t.schedule.map((s, i) => `<li class="${t.status === 'running' && t.round === s.round ? 'now' : ''}">${i + 1 === t.schedule.length ? 'Final and 3rd place' : i + 2 === t.schedule.length ? 'Semi-finals' : 'Round ' + s.round}: <b>${esc(s.label)}</b></li>`).join('')}</ol>${t.regClose && t.status === 'registration' ? `<small class="muted">When registration closes, the draw is made and every player gets an email with their opponent and time.</small>` : ''}</details>` : ''}
 			${r.winners.length ? `<h3>🏆 Winners</h3><div class="list">${r.winners.map((w) => `<div class="item"><b>${['🥇', '🥈', '🥉'][w.place - 1]} ${esc(w.player?.name)}</b><span>${w.item ? '🎁 ' + esc(w.item) + (w.prize ? ' + ' : '') : ''}${w.prize ? ngn(w.prize) : ''}${w.net !== undefined && w.prize ? ` <small class="muted">(after tax ${ngn(w.net)}${w.paid ? ', paid' : ''})</small>` : ''}${w.net !== undefined && !w.prize && w.paid ? ' <small class="muted">(given)</small>' : ''}</span></div>`).join('')}</div>` : ''}
 			${nRounds ? `<h3 style="margin-top:14px">Bracket</h3><div class="bracket">${Object.keys(rounds).map((n) => `<div class="round"><b class="muted">${rname(+n)}</b>${rounds[n].map((m) => `<div class="m">${m.slot >= 1000 ? '<small class="muted">3rd place</small>' : ''}
 				<div class="${m.winner && m.p1 && m.winner === m.p1.id ? 'win' : ''}"><span>${m.p1 ? esc(m.p1.name) : '<i class="muted">bye</i>'}</span></div>
