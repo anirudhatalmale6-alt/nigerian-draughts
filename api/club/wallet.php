@@ -66,7 +66,7 @@ function ndc_act_cashout(array $in): void {
 	$db->beginTransaction();
 	if (ndc_balance((int) $u['id']) < $tokens) { $db->rollBack(); ndc_json(422, ['error' => 'You don\'t have that many tokens.']); }
 	$refundable = ndc_refundable((int) $u['id']);
-	if ($tokens > $refundable) { $db->rollBack(); ndc_json(422, ['error' => "You can refund up to $refundable tokens. Free welcome tokens, and anything won with them, can't be refunded."]); }
+	if ($tokens > $refundable) { $db->rollBack(); ndc_json(422, ['error' => "You can refund up to $refundable tokens." . (ndc_balance((int) $u['id']) > $refundable ? " Free welcome tokens, and anything won with them, can't be refunded." : '')]); }
 	// Refund value of the tokens, less the processing charge (15% by default, set in the admin page).
 	$gross = $tokens * (int) ndc_setting('token_ngn');
 	$amount = $gross - (int) round($gross * min(100, (int) ndc_setting('cashout_fee_pct')) / 100);

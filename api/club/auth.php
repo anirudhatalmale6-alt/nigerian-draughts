@@ -39,7 +39,7 @@ function ndc_act_signup(array $in): void {
 	$db->commit();
 	ndc_record_hit('signup');
 	ndc_start_session($uid);
-	ndc_mail_user($email, 'Welcome to Naija Draft Club!', "Hello $name,\n\nWelcome to Naija Draft Club! Your account is ready and you have $starter starter tokens.\n\nPlay members across Nigeria: " . ndc_site() . "/club.html\n\nGood luck,\nNaija Draft Club\n");
+	ndc_mail_user($email, 'Welcome to Naija Draft Club!', "Hello $name,\n\nWelcome to Naija Draft Club! Your account is ready" . ($starter > 0 ? " and you have $starter free welcome tokens" : '') . ".\n\nPlay members across Nigeria: " . ndc_site() . "/club.html\n\nGood luck,\nNaija Draft Club\n");
 	ndc_notify("New club member: $name" . ($city !== '' ? " ($city)" : ''), "A new member joined the club.\n\nName: $name\nEmail: $email\nCity: " . ($city ?: '-') . "\nHeard about us: " . ($heard ?: '-') . "\nAdvert link: " . ($src ?: '-') . "\n", $email);
 	ndc_act_me();
 }
@@ -73,7 +73,7 @@ function ndc_act_me(): void {
 	$open = ndc_setting('club_open') === '1';
 	$base = ['open' => $open, 'preview' => ndc_has_preview(), 'money' => ndc_setting('money_enabled') === '1',
 		'tokenNgn' => (int) ndc_setting('token_ngn'), 'rake' => (int) ndc_setting('rake_pct'), 'execPoints' => (int) ndc_setting('exec_points'),
-		'maxStake' => (int) ndc_setting('max_stake'), 'paidMembership' => ndc_setting('paid_membership') === '1',
+		'maxStake' => (int) ndc_setting('max_stake'), 'starter' => (int) ndc_setting('starter_tokens'), 'paidMembership' => ndc_setting('paid_membership') === '1',
 		'membershipNgn' => (int) ndc_setting('membership_ngn'), 'freeUntil' => ndc_setting('free_until')];
 	if (!$u) ndc_json(200, $base + ['user' => null]);
 	ndc_json(200, $base + ['user' => ndc_public_user($u) + [

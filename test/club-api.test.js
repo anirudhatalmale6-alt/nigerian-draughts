@@ -326,6 +326,21 @@ async function playGame(gid, players, opts = {}) {
 	const issued = 7 * 3 + 10 + 10 - 2; // starter (7 members), bought, admin credit, cashed out
 	ok(total === issued, `tokens conserved: ${total} == ${issued}`);
 
+	// No free tokens (starter tokens = 0): new members start at 0 and can still play for points.
+	await admin.post('admin_settings', { starter_tokens: '0' });
+	const N0 = client('N0');
+	await signup(N0, 'n0@example.test', 'Ngozi');
+	r = await N0.get('me');
+	ok(r.data.user.tokens === 0 && r.data.starter === 0, 'no free tokens when starter tokens is 0');
+	r = await N0.get('wallet');
+	ok(r.data.tokens === 0 && r.data.refundable === 0, 'wallet starts empty');
+	r = await N0.post('challenge', { stake: 0 });
+	ok(r.status === 200, 'a member without tokens can still play for points');
+	await N0.post('cancel_challenge', { code: r.data.code });
+	r = await N0.post('challenge', { stake: 1 });
+	ok(r.status === 422, 'but cannot stake tokens they do not have');
+	await admin.post('admin_settings', { starter_tokens: '3' });
+
 	const lb = (await anon.get('leaderboard')).data.players;
 	ok(lb.length >= 4 && lb[0].points >= lb[lb.length - 1].points, 'leaderboard ordered by points');
 	console.log(`club API: ${checks} checks passed`);
