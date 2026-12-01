@@ -114,6 +114,7 @@ function ndc_waiting_count(): int {
 
 /** Plain-text notification to the club owner. Failure to send never loses the saved entry. */
 function ndc_notify(string $subject, string $body, string $replyTo = ''): bool {
+	if (getenv('NDC_TEST')) { file_put_contents(sys_get_temp_dir() . '/ndc-mail.log', "NOTIFY: $subject\n$body\n---\n", FILE_APPEND); return true; }
 	$headers = [
 		'From: Naija Draft Club <' . NDC_MAIL_FROM . '>',
 		'Content-Type: text/plain; charset=UTF-8',

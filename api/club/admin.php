@@ -1,0 +1,216 @@
+<?php
+/** Admin page data: members, approvals, settings, statistics, advert links. Plus anonymous tracking. */
+
+declare(strict_types=1);
+
+const NDC_EDITABLE_SETTINGS = ['club_open', 'preview_code', 'money_enabled', 'paid_membership', 'free_until', 'membership_ngn', 'token_ngn',
+	'rake_pct', 'starter_tokens', 'exec_points', 'points_win', 'points_draw', 'points_loss', 'clock_sec', 'bank_details', 'max_stake'];
+
+function ndc_act_admin_overview(): void {
+	ndc_require_admin();
+	$db = ndc_club_db();
+	$one = fn($sql, $p = []) => (function () use ($db, $sql, $p) { $q = $db->prepare($sql); $q->execute($p); return (int) $q->fetchColumn(); })();
+	$settings = [];
+	foreach (NDC_EDITABLE_SETTINGS as $k) $settings[$k] = ndc_setting($k);
+	ndc_json(200, [
+		'counts' => [
+			'members' => $one('SELECT COUNT(*) FROM users'), 'online' => $one('SELECT COUNT(*) FROM users WHERE last_seen > ?', [time() - 60]),
+			'liveGames' => $one("SELECT COUNT(*) FROM games WHERE status = 'active'"), 'gamesToday' => $one('SELECT COUNT(*) FROM games WHERE created_at > ?', [strtotime('today UTC')]),
+			'pendingPayments' => $one("SELECT COUNT(*) FROM purchases WHERE status = 'pending'"), 'pendingCashouts' => $one("SELECT COUNT(*) FROM cashouts WHERE status = 'pending'"),
+			'clubTokens' => ndc_balance(0), 'waitlist' => $one('SELECT COUNT(*) FROM waitlist'),
+		],
+		'settings' => $settings,
+	]);
+}
+
+function ndc_act_admin_members(): void {
+	ndc_require_admin();
+	$rows = ndc_club_db()->query('SELECT id, email, name, phone, city, role, status, member_until, points, wins, losses, draws, src, heard, last_seen, created_at FROM users ORDER BY id DESC LIMIT 1000')->fetchAll();
+	foreach ($rows as &$r) $r['tokens'] = ndc_balance((int) $r['id']);
+	ndc_json(200, ['members' => $rows]);
+}
+
+function ndc_act_admin_member(array $in): void {
+	$admin = ndc_require_admin();
+	$id = (int) ($in['id'] ?? 0);
+	$db = ndc_club_db();
+	if (isset($in['role']) && in_array($in['role'], ['member', 'umpire', 'admin'], true) && $id !== (int) $admin['id']) {
+		$db->prepare('UPDATE users SET role = ? WHERE id = ?')->execute([$in['role'], $id]);
+	}
+	if (isset($in['status']) && in_array($in['status'], ['active', 'banned'], true) && $id !== (int) $admin['id']) {
+		$db->prepare('UPDATE users SET status = ? WHERE id = ?')->execute([$in['status'], $id]);
+		if ($in['status'] === 'banned') $db->prepare('DELETE FROM sessions WHERE user_id = ?')->execute([$id]);
+	}
+	if (isset($in['memberUntil']) && preg_match('/^(\d{4}-\d{2}-\d{2})?$/', (string) $in['memberUntil'])) {
+		$db->prepare('UPDATE users SET member_until = ? WHERE id = ?')->execute([$in['memberUntil'], $id]);
+	}
+	if (!empty($in['tokens'])) {
+		// Manual correction, always with a reason, visible in the member's history.
+		ndc_ledger($id, (int) $in['tokens'], 'adjust', 'admin:' . $admin['id'], ndc_text($in['reason'] ?? 'Adjustment by the club', 255));
+	}
+	ndc_json(200, ['ok' => true]);
+}
+
+function ndc_act_admin_payments(): void {
+	ndc_require_admin();
+	$p = ndc_club_db()->query("SELECT p.*, u.name, u.email FROM purchases p JOIN users u ON u.id = p.user_id ORDER BY p.status = 'pending' DESC, p.id DESC LIMIT 300")->fetchAll();
+	$c = ndc_club_db()->query("SELECT c.*, u.name, u.email FROM cashouts c JOIN users u ON u.id = c.user_id ORDER BY c.status = 'pending' DESC, c.id DESC LIMIT 300")->fetchAll();
+	$t = ndc_club_db()->query('SELECT p.id, p.place, p.gross, p.tax_state, p.tax_federal, p.net, p.paid, t.name AS tournament, u.name, u.email FROM t_payouts p JOIN tournaments t ON t.id = p.tournament_id JOIN users u ON u.id = p.user_id ORDER BY p.paid, p.id DESC LIMIT 200')->fetchAll();
+	ndc_json(200, ['purchases' => $p, 'cashouts' => $c, 'prizes' => $t]);
+}
+
+/** Approve or reject a bank transfer (tokens or membership). Approving credits it once. */
+function ndc_act_admin_purchase(array $in): void {
+	$admin = ndc_require_admin();
+	$db = ndc_club_db();
+	$q = $db->prepare('SELECT p.*, u.email, u.name, u.member_until FROM purchases p JOIN users u ON u.id = p.user_id WHERE p.id = ?');
+	$q->execute([(int) ($in['id'] ?? 0)]);
+	$p = $q->fetch();
+	if (!$p) ndc_json(404, ['error' => 'Not found.']);
+	$approve = ($in['decision'] ?? '') === 'approve';
+	$db->beginTransaction();
+	$upd = $db->prepare("UPDATE purchases SET status = ?, decided_at = ?, decided_by = ?, note = ? WHERE id = ? AND status = 'pending'");
+	$upd->execute([$approve ? 'approved' : 'rejected', time(), $admin['id'], ndc_text($in['note'] ?? '', 255), $p['id']]);
+	if ($upd->rowCount() !== 1) { $db->rollBack(); ndc_json(409, ['error' => 'Already decided.']); }
+	if ($approve && $p['kind'] === 'tokens') {
+		ndc_ledger((int) $p['user_id'], (int) $p['tokens'], 'purchase', $p['ref_code'], 'Bought ' . $p['tokens'] . ' tokens (' . $p['ref_code'] . ')');
+	}
+	if ($approve && $p['kind'] === 'membership') {
+		$from = $p['member_until'] !== '' && $p['member_until'] > gmdate('Y-m-d') ? $p['member_until'] : gmdate('Y-m-d');
+		$db->prepare('UPDATE users SET member_until = ? WHERE id = ?')->execute([gmdate('Y-m-d', strtotime("$from +1 year")), $p['user_id']]);
+	}
+	$db->commit();
+	ndc_mail_user($p['email'], $approve ? 'Payment received - Naija Draft Club' : 'About your payment - Naija Draft Club',
+		$approve ? "Hello {$p['name']},\n\nWe received your payment ({$p['ref_code']}). " . ($p['kind'] === 'tokens' ? "{$p['tokens']} tokens are now in your wallet." : 'Your membership is renewed for one year.') . "\n\nEnjoy your games!\nNaija Draft Club\n"
+			: "Hello {$p['name']},\n\nWe could not match a bank transfer to your order {$p['ref_code']}." . (!empty($in['note']) ? "\nNote from the club: " . $in['note'] : '') . "\n\nPlease contact the club if you paid.\nNaija Draft Club\n");
+	ndc_json(200, ['ok' => true]);
+}
+
+/** Mark a cash-out paid (after the bank transfer), or reject it (the tokens go back to the member). */
+function ndc_act_admin_cashout(array $in): void {
+	$admin = ndc_require_admin();
+	$db = ndc_club_db();
+	$q = $db->prepare('SELECT c.*, u.email, u.name FROM cashouts c JOIN users u ON u.id = c.user_id WHERE c.id = ?');
+	$q->execute([(int) ($in['id'] ?? 0)]);
+	$c = $q->fetch();
+	if (!$c) ndc_json(404, ['error' => 'Not found.']);
+	$paid = ($in['decision'] ?? '') === 'paid';
+	$db->beginTransaction();
+	$upd = $db->prepare("UPDATE cashouts SET status = ?, decided_at = ?, decided_by = ?, note = ? WHERE id = ? AND status = 'pending'");
+	$upd->execute([$paid ? 'paid' : 'rejected', time(), $admin['id'], ndc_text($in['note'] ?? '', 255), $c['id']]);
+	if ($upd->rowCount() !== 1) { $db->rollBack(); ndc_json(409, ['error' => 'Already decided.']); }
+	if (!$paid) ndc_ledger((int) $c['user_id'], (int) $c['tokens'], 'cashout_back', "cashout:{$c['id']}", 'Cash-out #' . $c['id'] . ' not paid: tokens returned');
+	$db->commit();
+	ndc_mail_user($c['email'], $paid ? 'Your cash-out is paid - Naija Draft Club' : 'About your cash-out - Naija Draft Club',
+		$paid ? "Hello {$c['name']},\n\nWe have paid " . number_format((int) $c['amount_ngn']) . " Naira to your account {$c['account_no']} ({$c['bank_name']}).\n\nNaija Draft Club\n"
+			: "Hello {$c['name']},\n\nYour cash-out request #{$c['id']} was not paid and the {$c['tokens']} tokens are back in your wallet." . (!empty($in['note']) ? "\nNote from the club: " . $in['note'] : '') . "\n\nNaija Draft Club\n");
+	ndc_json(200, ['ok' => true]);
+}
+
+function ndc_act_admin_settings(array $in): void {
+	ndc_require_admin();
+	foreach (NDC_EDITABLE_SETTINGS as $k) {
+		if (!array_key_exists($k, $in)) continue;
+		$v = trim((string) $in[$k]);
+		if (in_array($k, ['club_open', 'money_enabled', 'paid_membership'], true)) $v = $v === '1' ? '1' : '0';
+		elseif ($k === 'free_until') { if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) continue; }
+		elseif (!in_array($k, ['bank_details', 'preview_code'], true)) $v = (string) max(0, (int) $v);
+		ndc_set_setting($k, mb_substr($v, 0, 2000));
+	}
+	ndc_act_admin_overview();
+}
+
+/* ---------- Statistics and advert tracking ---------- */
+
+/** Anonymous counts from the free game against the computer (no personal data). */
+function ndc_act_track(array $in): void {
+	$level = max(1, min(4, (int) ($in['level'] ?? 0)));
+	$ev = (string) ($in['ev'] ?? '');
+	$col = ['start' => 'started', 'win' => 'wins', 'loss' => 'losses', 'draw' => 'draws'][$ev] ?? null;
+	if (!$col) ndc_json(200, ['ok' => true]);
+	ndc_rate_limit('track', 300);
+	ndc_record_hit('track');
+	$db = ndc_club_db();
+	$day = gmdate('Y-m-d');
+	$ins = $db->prepare('INSERT INTO cpu_stats (day, level) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM cpu_stats WHERE day = ? AND level = ?)');
+	$ins->execute([$day, $level, $day, $level]);
+	$extra = $col === 'started' ? '' : ', finished = finished + 1';
+	$db->prepare("UPDATE cpu_stats SET $col = $col + 1$extra WHERE day = ? AND level = ?")->execute([$day, $level]);
+	ndc_json(200, ['ok' => true]);
+}
+
+/** Counts a visit from an advert link (?src=code), once per browser per day. */
+function ndc_act_visit(array $in): void {
+	$src = preg_replace('/[^a-z0-9_-]/', '', strtolower((string) ($in['src'] ?? ''))) ?? '';
+	if ($src === '') ndc_json(200, ['ok' => true]);
+	ndc_rate_limit('visit', 200);
+	ndc_record_hit('visit');
+	$db = ndc_club_db();
+	$day = gmdate('Y-m-d');
+	$db->prepare('INSERT INTO visits (day, src) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM visits WHERE day = ? AND src = ?)')->execute([$day, $src, $day, $src]);
+	$db->prepare('UPDATE visits SET n = n + 1 WHERE day = ? AND src = ?')->execute([$day, $src]);
+	ndc_json(200, ['ok' => true]);
+}
+
+function ndc_act_admin_stats(): void {
+	ndc_require_admin();
+	$db = ndc_club_db();
+	$since = gmdate('Y-m-d', strtotime('-30 days'));
+	$q = $db->prepare('SELECT * FROM cpu_stats WHERE day >= ? ORDER BY day');
+	$q->execute([$since]);
+	$cpu = $q->fetchAll();
+	$q = $db->prepare('SELECT * FROM visits WHERE day >= ? ORDER BY day');
+	$q->execute([$since]);
+	$visits = $q->fetchAll();
+	$live = [];
+	foreach ($db->query('SELECT created_at FROM games WHERE created_at > ' . strtotime('-30 days'))->fetchAll(PDO::FETCH_COLUMN) as $t) {
+		$d = gmdate('Y-m-d', (int) $t); $live[$d] = ($live[$d] ?? 0) + 1;
+	}
+	$signups = [];
+	foreach ($db->query('SELECT created_at FROM users WHERE created_at > ' . strtotime('-30 days'))->fetchAll(PDO::FETCH_COLUMN) as $t) {
+		$d = gmdate('Y-m-d', (int) $t); $signups[$d] = ($signups[$d] ?? 0) + 1;
+	}
+	$bySrc = $db->query("SELECT src, COUNT(*) AS n FROM users GROUP BY src ORDER BY n DESC")->fetchAll();
+	$byHeard = $db->query("SELECT heard, COUNT(*) AS n FROM users GROUP BY heard ORDER BY n DESC")->fetchAll();
+	$campaigns = $db->query('SELECT * FROM campaigns ORDER BY id DESC')->fetchAll();
+	ndc_json(200, ['cpu' => $cpu, 'visits' => $visits, 'liveGames' => $live, 'signups' => $signups, 'membersBySource' => $bySrc, 'membersByHeard' => $byHeard, 'campaigns' => $campaigns]);
+}
+
+function ndc_act_admin_campaign(array $in): void {
+	ndc_require_admin();
+	$name = ndc_text($in['name'] ?? '', 80);
+	$code = preg_replace('/[^a-z0-9_-]/', '', strtolower(ndc_text($in['code'] ?? '', 30))) ?? '';
+	if ($name === '' || $code === '') ndc_json(422, ['error' => 'Give the advert a name and a short code (letters and numbers).']);
+	try {
+		ndc_club_db()->prepare('INSERT INTO campaigns (code, name, created_at) VALUES (?, ?, ?)')->execute([$code, $name, time()]);
+	} catch (PDOException $e) { ndc_json(409, ['error' => 'That code is already used.']); }
+	ndc_json(200, ['ok' => true, 'link' => ndc_site() . '/?src=' . $code]);
+}
+
+/** "The club is open" email to everyone on the waiting list (once per address). */
+function ndc_act_admin_launch_mail(): void {
+	ndc_require_admin();
+	@set_time_limit(300);
+	$db = ndc_club_db();
+	$sent = 0;
+	foreach ($db->query('SELECT name, email FROM waitlist')->fetchAll() as $w) {
+		$q = $db->prepare("SELECT 1 FROM mails WHERE to_email = ? AND kind = 'launch'");
+		$q->execute([$w['email']]);
+		if ($q->fetchColumn()) continue;
+		if (ndc_mail_user($w['email'], 'Naija Draft Club is open: come and play!', "Hello {$w['name']},\n\nThe wait is over: Naija Draft Club is open! Create your free account and play members across Nigeria, live.\n\n" . ndc_site() . "/club.html\n\nSee you on the board,\nNaija Draft Club\n")) {
+			$db->prepare("INSERT INTO mails (to_email, kind, sent_at) VALUES (?, 'launch', ?)")->execute([$w['email'], time()]);
+			$sent++;
+		}
+	}
+	ndc_json(200, ['sent' => $sent]);
+}
+
+function ndc_act_admin_games(): void {
+	ndc_require_admin();
+	$rows = ndc_club_db()->query('SELECT id, white, black, status, result, reason, stake, room, match_id, created_at, finished_at FROM games ORDER BY id DESC LIMIT 200')->fetchAll();
+	$ids = [];
+	foreach ($rows as $r) { $ids[] = $r['white']; $ids[] = $r['black']; }
+	$names = ndc_names($ids);
+	foreach ($rows as &$r) { $r['whiteName'] = $names[(int) $r['white']]['name'] ?? '?'; $r['blackName'] = $names[(int) $r['black']]['name'] ?? '?'; }
+	ndc_json(200, ['games' => $rows]);
+}

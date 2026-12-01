@@ -1,0 +1,77 @@
+<?php
+/** Token wallet: buying tokens and membership by bank transfer, cash-out requests. All approved by the office. */
+
+declare(strict_types=1);
+
+function ndc_ref_code(): string {
+	return 'NDC-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 6));
+}
+
+function ndc_act_wallet(): void {
+	$u = ndc_require_user();
+	$db = ndc_club_db();
+	$q = $db->prepare('SELECT delta, kind, note, created_at FROM ledger WHERE user_id = ? ORDER BY id DESC LIMIT 50');
+	$q->execute([$u['id']]);
+	$p = $db->prepare('SELECT id, kind, tokens, amount_ngn, ref_code, status, created_at FROM purchases WHERE user_id = ? ORDER BY id DESC LIMIT 20');
+	$p->execute([$u['id']]);
+	$c = $db->prepare('SELECT id, tokens, amount_ngn, status, note, created_at FROM cashouts WHERE user_id = ? ORDER BY id DESC LIMIT 20');
+	$c->execute([$u['id']]);
+	ndc_json(200, [
+		'tokens' => ndc_balance((int) $u['id']), 'tokenNgn' => (int) ndc_setting('token_ngn'), 'money' => ndc_setting('money_enabled') === '1',
+		'bank' => ndc_setting('bank_details'), 'history' => $q->fetchAll(), 'purchases' => $p->fetchAll(), 'cashouts' => $c->fetchAll(),
+		'memberUntil' => $u['member_until'], 'member' => ndc_member_active($u), 'paidMembership' => ndc_setting('paid_membership') === '1',
+		'membershipNgn' => (int) ndc_setting('membership_ngn'),
+	]);
+}
+
+/** A member says how many tokens they want; they get a reference to put on their bank transfer. */
+function ndc_act_buy(array $in): void {
+	$u = ndc_require_user();
+	if (ndc_setting('money_enabled') !== '1') ndc_json(422, ['error' => 'Token sales are not switched on yet.']);
+	$tokens = (int) ($in['tokens'] ?? 0);
+	if ($tokens < 1 || $tokens > 500) ndc_json(422, ['error' => 'Choose between 1 and 500 tokens.']);
+	$pending = ndc_club_db()->prepare("SELECT COUNT(*) FROM purchases WHERE user_id = ? AND status = 'pending'");
+	$pending->execute([$u['id']]);
+	if ((int) $pending->fetchColumn() >= 3) ndc_json(429, ['error' => 'You already have 3 payments waiting for approval.']);
+	$amount = $tokens * (int) ndc_setting('token_ngn');
+	$ref = ndc_ref_code();
+	ndc_club_db()->prepare('INSERT INTO purchases (user_id, kind, tokens, amount_ngn, ref_code, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+		->execute([$u['id'], 'tokens', $tokens, $amount, $ref, time()]);
+	ndc_notify("Token order $ref: {$u['name']} - $tokens tokens", "{$u['name']} ({$u['email']}) ordered $tokens tokens for " . number_format($amount) . " Naira.\nReference on the transfer: $ref\n\nApprove it in the admin page once the money has arrived: " . ndc_site() . "/admin.html\n");
+	ndc_json(200, ['ref' => $ref, 'amount' => $amount, 'bank' => ndc_setting('bank_details')]);
+}
+
+function ndc_act_pay_membership(): void {
+	$u = ndc_user();
+	if (!$u) ndc_json(401, ['error' => 'Please log in.', 'login' => true]);
+	if (ndc_setting('paid_membership') !== '1') ndc_json(422, ['error' => 'Membership is free at the moment.']);
+	$amount = (int) ndc_setting('membership_ngn');
+	$ref = ndc_ref_code();
+	ndc_club_db()->prepare('INSERT INTO purchases (user_id, kind, tokens, amount_ngn, ref_code, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+		->execute([$u['id'], 'membership', 0, $amount, $ref, time()]);
+	ndc_notify("Membership payment $ref: {$u['name']}", "{$u['name']} ({$u['email']}) is paying the yearly membership (" . number_format($amount) . " Naira).\nReference: $ref\n\nApprove it in the admin page once the money has arrived: " . ndc_site() . "/admin.html\n");
+	ndc_json(200, ['ref' => $ref, 'amount' => $amount, 'bank' => ndc_setting('bank_details')]);
+}
+
+function ndc_act_cashout(array $in): void {
+	$u = ndc_require_user();
+	if (ndc_setting('money_enabled') !== '1') ndc_json(422, ['error' => 'Cash-out is not switched on yet.']);
+	$tokens = (int) ($in['tokens'] ?? 0);
+	$bank = ndc_text($in['bank'] ?? '', 60);
+	$acct = preg_replace('/\D/', '', (string) ($in['account'] ?? '')) ?? '';
+	$name = ndc_text($in['accountName'] ?? '', 80);
+	if ($tokens < 1) ndc_json(422, ['error' => 'Choose how many tokens to cash out.']);
+	if ($bank === '' || strlen($acct) !== 10 || mb_strlen($name) < 3) ndc_json(422, ['error' => 'Please enter your bank, 10-digit account number and account name.']);
+	$db = ndc_club_db();
+	$db->beginTransaction();
+	if (ndc_balance((int) $u['id']) < $tokens) { $db->rollBack(); ndc_json(422, ['error' => 'You don\'t have that many tokens.']); }
+	$amount = $tokens * (int) ndc_setting('token_ngn');
+	$db->prepare('INSERT INTO cashouts (user_id, tokens, amount_ngn, bank_name, account_no, account_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+		->execute([$u['id'], $tokens, $amount, $bank, $acct, $name, time()]);
+	$cid = (int) $db->lastInsertId();
+	// The tokens are set aside at once, so they can't be staked while the request waits.
+	ndc_ledger((int) $u['id'], -$tokens, 'cashout', "cashout:$cid", 'Cash-out request #' . $cid);
+	$db->commit();
+	ndc_notify("Cash-out request #$cid: {$u['name']} - " . number_format($amount) . ' Naira', "{$u['name']} ({$u['email']}) asks to cash out $tokens tokens = " . number_format($amount) . " Naira.\nBank: $bank\nAccount: $acct ($name)\n\nPay it, then mark it paid in the admin page: " . ndc_site() . "/admin.html\n");
+	ndc_json(200, ['ok' => true, 'id' => $cid]);
+}
