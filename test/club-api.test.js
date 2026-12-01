@@ -406,6 +406,10 @@ async function playGame(gid, players, opts = {}) {
 	ok((await P1.get('me')).data.rake === 0, 'players are told there is no club fee');
 	await admin.post('admin_settings', { rake_pct: '15' });
 	// The leaderboard shows the point values set in the admin page (not fixed text).
+	// Any number of tokens can be bought (no 500 limit).
+	r = await P3.post('buy', { tokens: 2000 });
+	ok(r.status === 200 && r.data.amount === 2000 * 500, 'a player can buy any number of tokens (2,000)');
+	ok((await P3.post('buy', { tokens: 0 })).status === 422, 'at least 1 token');
 	await admin.post('admin_settings', { points_loss: '0' });
 	r = await anon.get('leaderboard');
 	ok(r.data.points && r.data.points.win === 3 && r.data.points.draw === 1 && r.data.points.loss === 0, 'leaderboard shows the current points (loss 0)');
