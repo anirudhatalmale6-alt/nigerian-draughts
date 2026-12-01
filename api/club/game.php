@@ -350,7 +350,8 @@ function ndc_act_live(): void {
 
 function ndc_act_leaderboard(): void {
 	$rows = ndc_club_db()->query("SELECT id, name, city, points, wins, losses, draws FROM users WHERE status = 'active' AND (wins + losses + draws) > 0 ORDER BY points DESC, wins DESC LIMIT 100")->fetchAll();
-	ndc_json(200, ['players' => array_map('ndc_public_user', $rows), 'execPoints' => (int) ndc_setting('exec_points')], 30);
+	ndc_json(200, ['players' => array_map('ndc_public_user', $rows), 'execPoints' => (int) ndc_setting('exec_points'),
+		'points' => ['win' => (int) ndc_setting('points_win'), 'draw' => (int) ndc_setting('points_draw'), 'loss' => (int) ndc_setting('points_loss')]], 30);
 }
 
 function ndc_act_history(): void {

@@ -390,7 +390,7 @@
 	}
 	async function leaderboardView() {
 		const r = await get('leaderboard');
-		view.innerHTML = `<div class="card"><h2>🏆 Leaderboard</h2><p class="muted" style="margin-top:0">Points: win 3, draw 1, loss 1 (every game counts). ${r.execPoints} points opens the Executive room.</p>
+		view.innerHTML = `<div class="card"><h2>🏆 Leaderboard</h2><p class="muted" style="margin-top:0">Points: win ${r.points.win}, draw ${r.points.draw}, loss ${r.points.loss}. ${r.execPoints} points opens the Executive room.</p>
 			<div class="table-wrap"><table><tr><th>#</th><th>Player</th><th>City</th><th>Points</th><th>W</th><th>L</th><th>D</th></tr>
 			${r.players.map((p, i) => `<tr><td>${i + 1}</td><td><b>${esc(p.name)}</b>${p.points >= r.execPoints ? ' <span class="badge">Executive</span>' : ''}</td><td>${esc(p.city)}</td><td><b>${p.points}</b></td><td>${p.wins}</td><td>${p.losses}</td><td>${p.draws}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No games played yet.</td></tr>'}
 			</table></div></div>`;

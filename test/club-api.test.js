@@ -405,6 +405,10 @@ async function playGame(gid, players, opts = {}) {
 	ok((await admin.get('admin_overview')).data.counts.clubTokens === clubBefore, 'no club fee: the club keeps nothing');
 	ok((await P1.get('me')).data.rake === 0, 'players are told there is no club fee');
 	await admin.post('admin_settings', { rake_pct: '15' });
+	// The leaderboard shows the point values set in the admin page (not fixed text).
+	await admin.post('admin_settings', { points_loss: '0' });
+	r = await anon.get('leaderboard');
+	ok(r.data.points && r.data.points.win === 3 && r.data.points.draw === 1 && r.data.points.loss === 0, 'leaderboard shows the current points (loss 0)');
 
 	// Gift prizes only (laptop, tablet, phone): 3rd-place match still played, winners get the gifts, no tax.
 	r = await admin.post('t_save', { name: 'Christmas Tournament', prize1Item: 'Brand new laptop', prize2Item: 'Brand new tablet', prize3Item: 'Android phone', maxPlayers: 4, clockSec: 600 });
