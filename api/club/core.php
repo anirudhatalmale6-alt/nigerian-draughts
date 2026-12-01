@@ -6,7 +6,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../lib.php';
 require_once __DIR__ . '/../schema.php';
 
-const NDC_SCHEMA = '2';
+const NDC_SCHEMA = '3';
 
 const NDC_DEFAULT_SETTINGS = [
 	'club_open' => '0',            // 0 = private test (only admins and people with the preview code)
@@ -74,7 +74,26 @@ function ndc_session_cookie(string $token, int $expires): void {
 	setcookie('ndc_s', $token, ['expires' => $expires, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) || getenv('NDC_TEST'), 'httponly' => true, 'samesite' => 'Lax']);
 }
 
+/** Remembers the device and network an account uses, for the fraud check before cash-outs. Never blocks anything. */
+function ndc_mark_user(int $userId): void {
+	$dev = (string) ($_COOKIE['ndc_d'] ?? '');
+	if (!preg_match('/^[a-f0-9]{32}$/', $dev)) {
+		$dev = bin2hex(random_bytes(16));
+		setcookie('ndc_d', $dev, ['expires' => time() + 5 * 365 * 86400, 'path' => '/', 'secure' => !getenv('NDC_TEST'), 'httponly' => true, 'samesite' => 'Lax']);
+		$_COOKIE['ndc_d'] = $dev;
+	}
+	$db = ndc_club_db();
+	foreach (['dev' => hash('sha256', NDC_SALT . '|d|' . $dev), 'net' => ndc_ip_hash()] as $kind => $val) {
+		$up = $db->prepare('UPDATE user_marks SET last_at = ? WHERE user_id = ? AND kind = ? AND val = ?');
+		$up->execute([time(), $userId, $kind, $val]);
+		if ($up->rowCount() === 0) {
+			try { $db->prepare('INSERT INTO user_marks (user_id, kind, val, first_at, last_at) VALUES (?, ?, ?, ?, ?)')->execute([$userId, $kind, $val, time(), time()]); } catch (PDOException $e) { /* same second */ }
+		}
+	}
+}
+
 function ndc_start_session(int $userId): void {
+	ndc_mark_user($userId);
 	$token = bin2hex(random_bytes(32));
 	$exp = time() + 60 * 86400;
 	ndc_club_db()->prepare('INSERT INTO sessions (user_id, token_hash, expires, created_at) VALUES (?, ?, ?, ?)')
@@ -101,6 +120,7 @@ function ndc_user(): ?array {
 	$q->execute([hash('sha256', $t), time()]);
 	$row = $q->fetch();
 	if (!$row || $row['status'] !== 'active') return null;
+	if ((int) $row['last_seen'] < time() - 1800) ndc_mark_user((int) $row['id']); // back after a break: note the device and network again
 	if ((int) $row['last_seen'] < time() - 20) {
 		ndc_db()->prepare('UPDATE users SET last_seen = ? WHERE id = ?')->execute([time(), $row['id']]);
 		$row['last_seen'] = time();

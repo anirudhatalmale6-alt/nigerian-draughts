@@ -59,6 +59,31 @@
 		document.getElementById('setF').addEventListener('submit', async (e) => { e.preventDefault(); await post('admin_settings', Object.fromEntries(new FormData(e.target))); toast('Settings saved ✔'); });
 	}
 
+	/* ---------- fraud check (before paying a cash-out) ---------- */
+	const LEVEL = { none: ['good', 'No warning signs'], low: ['', 'Low risk'], medium: ['warn', 'Check carefully'], high: ['bad', 'HIGH RISK: likely players working together'] };
+	async function review(q) {
+		const ov = document.createElement('div'); ov.className = 'ov'; ov.innerHTML = '<div class="ov-box card"><p class="muted">Checking…</p></div>';
+		document.body.appendChild(ov);
+		ov.onclick = (e) => { if (e.target === ov || e.target.closest('[data-close]')) ov.remove(); };
+		try {
+			const r = await get('admin_review', q), t = r.tokens, m = r.member, [cls, label] = LEVEL[r.level];
+			const yes = (b) => (b ? '<b class="bad">YES</b>' : '—');
+			ov.firstChild.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Check: ${esc(m.name)}</h2><button class="small" data-close>Close</button></div>
+				<p class="muted" style="margin:.3rem 0">${esc(m.email)}${m.city ? ' · ' + esc(m.city) : ''} · joined ${dt(m.joined)}</p>
+				<p class="risk ${cls}"><b>${label}</b></p>
+				${r.flags.length ? `<ul class="flags">${r.flags.map(([lv, txt]) => `<li class="${lv === 'high' ? 'bad' : lv === 'medium' ? 'warn' : 'muted'}">${esc(txt)}</li>`).join('')}</ul>` : ''}
+				<h3>Where the tokens came from</h3><div class="stats">
+					<span>Bought <b>${t.bought}</b></span><span>Free welcome <b>${t.free}</b></span><span>Won with bought tokens <b>${t.won}</b></span><span>Won with free tokens <b>${t.wonFree}</b></span>
+					<span>Cashed out <b>${t.cashedOut}</b></span><span>Club adjustments <b>${t.adjust}</b></span><span>Balance now <b>${t.balance}</b></span><span>Refundable now <b>${t.refundable}</b></span></div>
+				<h3>Opponents (most tokens won from first)</h3><div class="table-wrap"><table><tr><th>Opponent</th><th>Games</th><th>Won / lost</th><th>Quick wins</th><th>Tokens won</th><th>Opponent joined</th><th>Opponent bought</th><th>Same phone/computer</th><th>Same connection</th></tr>
+				${r.opponents.map((o) => `<tr><td>${esc(o.name)}</td><td>${o.games}</td><td>${o.wins} / ${o.losses}</td><td>${o.quickWins ? '<b class="bad">' + o.quickWins + '</b>' : 0}</td><td>${o.tokensWon}</td><td>${dt(o.joined)}</td><td>${o.bought}</td><td>${yes(o.sameDevice)}</td><td>${o.sameNetwork ? '<b class="warn">yes</b>' : '—'}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">No games played yet.</td></tr>'}</table></div>
+				${r.linked.length ? `<h3>Other accounts on the same phone/computer or connection</h3><p>${r.linked.map((l) => esc(l.name) + (l.dev ? ' <b class="bad">(same phone/computer)</b>' : ' <span class="muted">(same connection)</span>')).join(', ')}</p>` : ''}
+				<h3>Last games</h3><div class="table-wrap"><table><tr><th>Date</th><th>Opponent</th><th>Result</th><th>How it ended</th><th>Moves</th><th>Minutes</th><th>Stake</th></tr>
+				${r.games.map((g) => `<tr><td>${dt(g.at)}</td><td>${esc(g.oppName)}${g.tournament ? ' <span class="badge">tournament</span>' : ''}</td><td>${g.outcome}</td><td>${g.quick ? '<b class="bad">' + esc(g.reason) + ' (quick)</b>' : esc(g.reason)}</td><td>${g.moves}</td><td>${g.minutes}</td><td>${g.stake}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">None.</td></tr>'}</table></div>
+				<p class="muted" style="font-size:.85rem">"Same connection" alone can be normal (family, office, mobile data). "Same phone/computer" and repeated quick wins are the strongest signs. If in doubt, press Reject and tell the member why.</p>`;
+		} catch (er) { ov.firstChild.innerHTML = `<p class="bad">${esc(er.message)}</p><button class="small" data-close>Close</button>`; }
+	}
+
 	/* ---------- payments, cash-outs, prizes ---------- */
 	async function payments() {
 		const r = await get('admin_payments');
@@ -66,16 +91,17 @@
 			<tr><th>Date</th><th>Member</th><th>For</th><th>Amount</th><th>Reference</th><th>Status</th><th></th></tr>
 			${r.purchases.map((p) => `<tr><td>${dt(p.created_at)}</td><td>${esc(p.name)}<br><small class="muted">${esc(p.email)}</small></td><td>${p.kind === 'membership' ? 'Membership (1 year)' : p.tokens + ' tokens'}</td><td>${ngn(p.amount_ngn)}</td><td><b>${esc(p.ref_code)}</b></td><td>${p.status}</td>
 				<td>${p.status === 'pending' ? `<div class="row"><button class="small primary" data-p="${p.id}" data-d="approve">Approve</button><button class="small danger" data-p="${p.id}" data-d="reject">Reject</button></div>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">None.</td></tr>'}</table></div></div>
-			<div class="card"><h2>Cash-out requests</h2><p class="muted" style="margin-top:0">Pay by bank transfer, then press "Paid". "Reject" gives the tokens back to the member.</p><div class="table-wrap"><table>
+			<div class="card"><h2>Cash-out requests</h2><p class="muted" style="margin-top:0">First press "Check player" to see their game history and warning signs. Then pay by bank transfer and press "Paid". "Reject" gives the tokens back to the member.</p><div class="table-wrap"><table>
 			<tr><th>Date</th><th>Member</th><th>Tokens</th><th>Amount to pay</th><th>Bank details</th><th>Status</th><th></th></tr>
 			${r.cashouts.map((c) => `<tr><td>${dt(c.created_at)}</td><td>${esc(c.name)}<br><small class="muted">${esc(c.email)}</small></td><td>${c.tokens}</td><td><b>${ngn(c.amount_ngn)}</b></td><td>${esc(c.bank_name)}<br>${esc(c.account_no)}<br>${esc(c.account_name)}</td><td>${c.status}${c.note ? '<br><small>' + esc(c.note) + '</small>' : ''}</td>
-				<td>${c.status === 'pending' ? `<div class="row"><button class="small primary" data-c="${c.id}" data-d="paid">Paid</button><button class="small danger" data-c="${c.id}" data-d="reject">Reject</button></div>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">None.</td></tr>'}</table></div></div>
+				<td><div class="row"><button class="small" data-rev="${c.id}">Check player</button>${c.status === 'pending' ? `<button class="small primary" data-c="${c.id}" data-d="paid">Paid</button><button class="small danger" data-c="${c.id}" data-d="reject">Reject</button>` : ''}</div></td></tr>`).join('') || '<tr><td colspan="7" class="muted">None.</td></tr>'}</table></div></div>
 			<div class="card"><h2>Tournament prizes</h2><p class="muted" style="margin-top:0">Tax withheld from each prize. Download the report for your accountant: <a href="api/club.php?a=tax_report&month=${new Date().toISOString().slice(0, 7)}">this month (CSV)</a>.</p><div class="table-wrap"><table>
 			<tr><th>Tournament</th><th>Place</th><th>Winner</th><th>Prize</th><th>State tax</th><th>Federal tax</th><th>To pay</th><th></th></tr>
 			${r.prizes.map((p) => `<tr><td>${esc(p.tournament)}</td><td>${p.place}</td><td>${esc(p.name)}<br><small class="muted">${esc(p.email)}</small></td><td>${ngn(p.gross)}</td><td>${ngn(p.tax_state)}</td><td>${ngn(p.tax_federal)}</td><td><b>${ngn(p.net)}</b></td>
 				<td>${+p.paid ? '<span class="good">paid</span>' : `<button class="small primary" data-prize="${p.id}">Mark paid</button>`}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">None yet.</td></tr>'}</table></div></div>`;
 		view.onclick = async (e) => {
 			const b = e.target.closest('button'); if (!b) return;
+			if (b.dataset.rev) { review({ cashout: b.dataset.rev }); return; }
 			try {
 				if (b.dataset.p) { const note = b.dataset.d === 'reject' ? prompt('Reason (sent to the member):') ?? '' : ''; await post('admin_purchase', { id: +b.dataset.p, decision: b.dataset.d, note }); }
 				if (b.dataset.c) { const note = b.dataset.d === 'reject' ? prompt('Reason (sent to the member):') ?? '' : ''; await post('admin_cashout', { id: +b.dataset.c, decision: b.dataset.d, note }); }
@@ -94,7 +120,7 @@
 				<td>${esc(m.city)}</td><td>${dt(m.created_at)}</td><td><input type="date" value="${esc(m.member_until)}" data-mu="${m.id}" style="width:150px"></td><td>${m.points}<br><small class="muted">${m.wins}W ${m.losses}L ${m.draws}D</small></td><td>${m.tokens}</td>
 				<td>${esc(m.heard)}${m.src ? '<br><small class="muted">' + esc(m.src) + '</small>' : ''}</td>
 				<td><select data-role="${m.id}" style="width:110px">${['member', 'umpire', 'admin'].map((x) => `<option ${m.role === x ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
-				<td><div class="row"><button class="small" data-tok="${m.id}">± tokens</button><button class="small ${m.status === 'banned' ? '' : 'danger'}" data-ban="${m.id}" data-st="${m.status === 'banned' ? 'active' : 'banned'}">${m.status === 'banned' ? 'Restore' : 'Suspend'}</button></div></td></tr>`).join('')}
+				<td><div class="row"><button class="small" data-chk="${m.id}">Check</button><button class="small" data-tok="${m.id}">± tokens</button><button class="small ${m.status === 'banned' ? '' : 'danger'}" data-ban="${m.id}" data-st="${m.status === 'banned' ? 'active' : 'banned'}">${m.status === 'banned' ? 'Restore' : 'Suspend'}</button></div></td></tr>`).join('')}
 			</table></div></div>`;
 		document.getElementById('q').addEventListener('input', (e) => { const q = e.target.value.toLowerCase(); document.querySelectorAll('#mt tr[data-s]').forEach((tr) => { tr.hidden = !tr.dataset.s.includes(q); }); });
 		view.onchange = async (e) => {
@@ -107,6 +133,7 @@
 		};
 		view.onclick = async (e) => {
 			const b = e.target.closest('button'); if (!b) return;
+			if (b.dataset.chk) { review({ user: b.dataset.chk }); return; }
 			try {
 				if (b.dataset.tok) { const n = parseInt(prompt('Tokens to add (use a minus sign to remove, e.g. -5):'), 10); if (!n) return; const reason = prompt('Reason (shown in the member\'s history):') || 'Adjustment by the club'; await post('admin_member', { id: +b.dataset.tok, tokens: n, reason }); }
 				if (b.dataset.ban) { if (!confirm(b.dataset.st === 'banned' ? 'Suspend this member? They will be logged out.' : 'Restore this member?')) return; await post('admin_member', { id: +b.dataset.ban, status: b.dataset.st }); }

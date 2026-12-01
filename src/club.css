@@ -100,3 +100,12 @@ th { color: var(--muted); font-weight: 700; }
 
 @media (max-width: 900px) { .game { grid-template-columns: 1fr; } .grid2 { grid-template-columns: 1fr; } .board-col { max-width: 640px; } }
 @media (max-width: 480px) { .board { border-width: 6px; } .nav a, .nav button { padding: .4rem .45rem; font-size: .82rem; } }
+
+/* Admin fraud check panel */
+.warn { color: var(--accent); }
+.ov { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.6); display: flex; align-items: flex-start; justify-content: center; padding: 24px 12px; overflow-y: auto; }
+.ov-box { width: 100%; max-width: 1000px; margin: 0; }
+.ov-box h3 { margin: 18px 0 8px; }
+.risk { padding: .55rem .8rem; border-radius: 10px; background: var(--panel2); margin: .6rem 0; }
+.flags { margin: 0; padding-left: 1.2rem; display: grid; gap: .35rem; }
+.ov .stats { display: flex; flex-wrap: wrap; gap: 8px 18px; }

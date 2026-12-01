@@ -54,6 +54,8 @@ function ndc_migrate(PDO $pdo): void {
 		'visits' => "day VARCHAR(10) NOT NULL, src VARCHAR(40) NOT NULL, n INT NOT NULL DEFAULT 0, PRIMARY KEY (day, src)",
 		'cpu_stats' => "day VARCHAR(10) NOT NULL, level INT NOT NULL, started INT NOT NULL DEFAULT 0, finished INT NOT NULL DEFAULT 0,
 			wins INT NOT NULL DEFAULT 0, losses INT NOT NULL DEFAULT 0, draws INT NOT NULL DEFAULT 0, PRIMARY KEY (day, level)",
+		// Fraud checks: which device (long-lived random cookie) and which network (hashed address) each account used.
+		'user_marks' => "user_id $big NOT NULL, kind VARCHAR(4) NOT NULL, val CHAR(64) NOT NULL, first_at $big NOT NULL, last_at $big NOT NULL, PRIMARY KEY (user_id, kind, val)",
 		'mails' => "id $id, to_email VARCHAR(190) NOT NULL, kind VARCHAR(20) NOT NULL, sent_at $big NOT NULL",
 	];
 	foreach ($tables as $name => $cols) {
@@ -64,7 +66,7 @@ function ndc_migrate(PDO $pdo): void {
 	$idx = [
 		'ledger_user' => 'ledger (user_id)', 'sessions_user' => 'sessions (user_id)', 'moves_game' => 'moves (game_id, ply)',
 		'events_game' => 'events (game_id, id)', 'games_status' => 'games (status)', 'users_seen' => 'users (last_seen)',
-		'chal_status' => 'challenges (status)', 'tm_t' => 't_matches (tournament_id, round)', 'tp_t' => 't_players (tournament_id)',
+		'chal_status' => 'challenges (status)', 'marks_val' => 'user_marks (kind, val)', 'tm_t' => 't_matches (tournament_id, round)', 'tp_t' => 't_players (tournament_id)',
 	];
 	foreach ($idx as $n => $on) {
 		try { $pdo->exec($sqlite ? "CREATE INDEX IF NOT EXISTS $n ON $on" : "CREATE INDEX $n ON $on"); } catch (PDOException $e) { /* exists */ }

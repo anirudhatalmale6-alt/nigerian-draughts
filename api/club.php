@@ -20,7 +20,7 @@ $get = [
 	'leaderboard' => 'ndc_act_leaderboard', 'history' => 'ndc_act_history', 'wallet' => 'ndc_act_wallet',
 	'challenge_info' => 'ndc_act_challenge_info', 'tournaments' => 'ndc_act_tournaments', 'tournament' => 'ndc_act_tournament',
 	'my_umpire' => 'ndc_act_my_umpire', 'tax_report' => 'ndc_act_tax_report',
-	'admin_overview' => 'ndc_act_admin_overview', 'admin_members' => 'ndc_act_admin_members', 'admin_payments' => 'ndc_act_admin_payments',
+	'admin_overview' => 'ndc_act_admin_overview', 'admin_members' => 'ndc_act_admin_members', 'admin_payments' => 'ndc_act_admin_payments', 'admin_review' => 'ndc_act_admin_review',
 	'admin_stats' => 'ndc_act_admin_stats', 'admin_games' => 'ndc_act_admin_games',
 ];
 $post = [

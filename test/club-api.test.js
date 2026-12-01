@@ -30,7 +30,10 @@ function client(name) {
 		let data; try { data = JSON.parse(text); } catch (e) { data = { raw: text }; }
 		return { status: res.status, data };
 	};
-	return { name, call, get: (a, q) => call(a, q, 'GET'), post: (a, b) => call(a, b || {}, 'POST') };
+	// peek/adopt read and copy a cookie, to play two accounts from the "same phone".
+	const peek = (k) => Object.fromEntries(cookie.split('; ').filter(Boolean).map((x) => x.split('=')))[k];
+	const adopt = (k, v) => { cookie = (cookie ? cookie + '; ' : '') + `${k}=${v}`; };
+	return { name, call, peek, adopt, get: (a, q) => call(a, q, 'GET'), post: (a, b) => call(a, b || {}, 'POST') };
 }
 
 async function signup(c, email, name) {
@@ -224,6 +227,30 @@ async function playGame(gid, players, opts = {}) {
 	ok(r.status === 200, 'free tokens can still be staked');
 	await C.post('cancel_challenge', { code: r.data.code });
 
+	// Fraud check: a second account on C's phone loses to C on purpose; the admin check must show it.
+	const Fk = client('Fake');
+	ok(/^[a-f0-9]{32}$/.test(C.peek('ndc_d') || ''), 'device cookie set at sign-up');
+	Fk.adopt('ndc_d', C.peek('ndc_d'));
+	await signup(Fk, 'fake@example.test', 'Kunle');
+	for (let i = 0; i < 2; i++) {
+		r = await C.post('challenge', { stake: 1 });
+		const gq = (await Fk.post('accept', { code: r.data.code })).data.game;
+		await Fk.post('resign', { id: gq });
+	}
+	r = await C.get('admin_review', { user: (await C.get('me')).data.user.id });
+	ok(r.status === 403, 'fraud check is admin only');
+	r = await admin.get('admin_review', { user: (await C.get('me')).data.user.id });
+	const em = (r.data.opponents || []).find((o) => o.name === 'Kunle');
+	ok(r.status === 200 && em && em.sameDevice && em.quickWins === 2 && em.tokensWon === 2, 'check shows the same-phone opponent and 2 quick wins');
+	ok(r.data.level === 'high' && r.data.flags.some(([lv, t]) => lv === 'high' && /SAME phone/.test(t)) && r.data.flags.some(([lv, t]) => /quick wins against Kunle/.test(t)), `check rates it HIGH risk (${r.data.level})`);
+	const dy = r.data.opponents.find((o) => o.name === 'Dayo');
+	ok(dy && !dy.sameDevice && dy.sameNetwork, 'different phone, same connection is told apart');
+	ok(r.data.tokens.free === 3 && r.data.tokens.wonFree > 0 && r.data.tokens.bought === 0, 'check shows where the tokens came from');
+	r = await admin.get('admin_review', { cashout: co.id });
+	ok(r.status === 200 && r.data.member.name === (await A.get('me')).data.user.name, 'check opens from a cash-out request');
+	r = await admin.get('admin_review', { user: (await Dd.get('me')).data.user.id });
+	ok(r.status === 200 && !r.data.opponents.some((o) => o.sameDevice), 'an honest player has no same-phone opponents');
+
 	// Money switch off: no stakes, no sales.
 	await admin.post('admin_settings', { money_enabled: '0' });
 	ok((await A.post('challenge', { stake: 1 })).status === 422 && (await A.post('buy', { tokens: 1 })).status === 422, 'money switch off blocks stakes and sales');
@@ -296,7 +323,7 @@ async function playGame(gid, players, opts = {}) {
 	// Token totals never change: every token taken from someone was given to someone.
 	const members = (await admin.get('admin_members')).data.members;
 	const total = members.reduce((s, m) => s + m.tokens, 0) + (await admin.get('admin_overview')).data.counts.clubTokens;
-	const issued = 6 * 3 + 10 + 10 - 2; // starter, bought, admin credit, cashed out
+	const issued = 7 * 3 + 10 + 10 - 2; // starter (7 members), bought, admin credit, cashed out
 	ok(total === issued, `tokens conserved: ${total} == ${issued}`);
 
 	const lb = (await anon.get('leaderboard')).data.players;

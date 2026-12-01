@@ -107,6 +107,102 @@ function ndc_act_admin_cashout(array $in): void {
 	ndc_json(200, ['ok' => true]);
 }
 
+/**
+ * Fraud check for a member (or the member behind a cash-out request): where their tokens came from, who they
+ * won them from, and warning signs of players working together (same phone/computer, same network, quick
+ * resignations, new opponents who never bought tokens). It only informs the admin; nothing is blocked.
+ */
+function ndc_act_admin_review(array $in): void {
+	ndc_require_admin();
+	$db = ndc_club_db();
+	$uid = (int) ($in['user'] ?? 0);
+	if (!empty($in['cashout'])) {
+		$q = $db->prepare('SELECT user_id FROM cashouts WHERE id = ?'); $q->execute([(int) $in['cashout']]);
+		$uid = (int) $q->fetchColumn();
+	}
+	$q = $db->prepare('SELECT id, name, email, city, created_at FROM users WHERE id = ?'); $q->execute([$uid]);
+	$u = $q->fetch();
+	if (!$u) ndc_json(404, ['error' => 'Member not found.']);
+
+	// Where the tokens came from.
+	$q = $db->prepare('SELECT kind, bonus, COALESCE(SUM(delta), 0) AS n FROM ledger WHERE user_id = ? GROUP BY kind, bonus');
+	$q->execute([$uid]);
+	$t = ['bought' => 0, 'free' => 0, 'won' => 0, 'wonFree' => 0, 'cashedOut' => 0, 'adjust' => 0];
+	foreach ($q->fetchAll() as $r) {
+		$n = (int) $r['n'];
+		if ($r['kind'] === 'purchase') $t['bought'] += $n;
+		elseif ($r['kind'] === 'starter') $t['free'] += $n;
+		elseif ($r['kind'] === 'win') $t[(int) $r['bonus'] ? 'wonFree' : 'won'] += $n;
+		elseif ($r['kind'] === 'cashout' || $r['kind'] === 'cashout_back') $t['cashedOut'] -= $n;
+		elseif ($r['kind'] === 'adjust') $t['adjust'] += $n;
+	}
+	$t['balance'] = ndc_balance($uid);
+	$t['refundable'] = ndc_refundable($uid);
+
+	// Accounts that used the same phone/computer or the same internet connection.
+	$q = $db->prepare('SELECT m2.user_id, m2.kind, u.name FROM user_marks m1 JOIN user_marks m2 ON m2.kind = m1.kind AND m2.val = m1.val AND m2.user_id <> m1.user_id
+		JOIN users u ON u.id = m2.user_id WHERE m1.user_id = ?');
+	$q->execute([$uid]);
+	$links = [];
+	foreach ($q->fetchAll() as $r) {
+		$id = (int) $r['user_id'];
+		$links[$id] ??= ['id' => $id, 'name' => $r['name'], 'dev' => false, 'net' => false];
+		$links[$id][$r['kind']] = true;
+	}
+
+	// Games, grouped by opponent.
+	$q = $db->prepare("SELECT id, white, black, result, reason, ply, stake, created_at, finished_at, match_id FROM games
+		WHERE status = 'finished' AND (white = ? OR black = ?) ORDER BY id DESC LIMIT 500");
+	$q->execute([$uid, $uid]);
+	$games = []; $opp = [];
+	foreach ($q->fetchAll() as $g) {
+		$mine = (int) $g['white'] === $uid ? 'w' : 'b';
+		$oid = (int) ($mine === 'w' ? $g['black'] : $g['white']);
+		$out = $g['result'] === 'draw' ? 'draw' : ($g['result'] === $mine ? 'win' : 'loss');
+		// Quick = the loser gave up (resigned or let the clock run out) within the first 8 moves each.
+		$quick = $out === 'win' && in_array($g['reason'], ['resign', 'time'], true) && (int) $g['ply'] < 16;
+		$games[] = ['id' => (int) $g['id'], 'opp' => $oid, 'outcome' => $out, 'reason' => $g['reason'], 'moves' => (int) $g['ply'], 'stake' => (int) $g['stake'],
+			'minutes' => round(max(0, (int) $g['finished_at'] - (int) $g['created_at']) / 60, 1), 'at' => (int) $g['finished_at'], 'quick' => $quick,
+			'tournament' => (int) $g['match_id'] > 0];
+		$opp[$oid] ??= ['id' => $oid, 'games' => 0, 'wins' => 0, 'losses' => 0, 'quickWins' => 0, 'tokensWon' => 0];
+		$opp[$oid]['games']++;
+		if ($out === 'win') { $opp[$oid]['wins']++; $opp[$oid]['tokensWon'] += (int) $g['stake']; if ($quick) $opp[$oid]['quickWins']++; }
+		if ($out === 'loss') { $opp[$oid]['losses']++; $opp[$oid]['tokensWon'] -= (int) $g['stake']; }
+	}
+	$info = $db->prepare('SELECT name, created_at FROM users WHERE id = ?');
+	$bought = $db->prepare("SELECT COALESCE(SUM(delta), 0) FROM ledger WHERE user_id = ? AND kind = 'purchase'");
+	foreach ($opp as $oid => $o) {
+		$info->execute([$oid]); $r = $info->fetch() ?: ['name' => '?', 'created_at' => 0];
+		$bought->execute([$oid]);
+		$opp[$oid] += ['name' => $r['name'], 'joined' => (int) $r['created_at'], 'bought' => (int) $bought->fetchColumn(),
+			'sameDevice' => !empty($links[$oid]['dev']), 'sameNetwork' => !empty($links[$oid]['net'])];
+	}
+	foreach ($games as $i => $g) $games[$i]['oppName'] = $opp[$g['opp']]['name'];
+	$opp = array_values($opp);
+	usort($opp, fn($a, $b) => $b['tokensWon'] <=> $a['tokensWon']);
+
+	// Warning signs.
+	$flags = [];
+	foreach ($opp as $o) {
+		if ($o['sameDevice']) $flags[] = ['high', "Played {$o['name']} {$o['games']} time(s), and both accounts were used on the SAME phone or computer."];
+		elseif ($o['sameNetwork'] && $o['tokensWon'] > 0) $flags[] = ['medium', "Won {$o['tokensWon']} tokens from {$o['name']}, who used the same internet connection (can be normal on mobile data or in the same house)."];
+		if ($o['quickWins'] >= 2) $flags[] = ['high', "{$o['quickWins']} quick wins against {$o['name']}: the opponent resigned or let the clock run out within the first 8 moves."];
+		if ($o['tokensWon'] > 0 && $o['bought'] === 0 && $o['games'] >= 2 && $o['losses'] === 0) $flags[] = ['medium', "Won every game against {$o['name']}, who never bought tokens."];
+	}
+	$played = array_flip(array_column($opp, 'id'));
+	$otherDev = array_filter($links, fn($l) => $l['dev'] && !isset($played[$l['id']]));
+	if ($otherDev) $flags[] = ['medium', 'Other accounts used on the same phone or computer: ' . implode(', ', array_column($otherDev, 'name')) . '.'];
+	$fresh = array_filter($opp, fn($o) => $o['tokensWon'] > 0 && $o['bought'] === 0 && $o['joined'] > (int) $u['created_at']);
+	if (count($fresh) >= 3) $flags[] = ['medium', 'Won tokens from ' . count($fresh) . ' players who joined after this member and never bought tokens.'];
+	if ($t['won'] > 0 && $t['bought'] === 0) $flags[] = ['low', 'Never bought tokens: everything refundable was won from other players.'];
+	$levels = array_column($flags, 0);
+	$level = in_array('high', $levels, true) ? 'high' : (in_array('medium', $levels, true) ? 'medium' : ($levels ? 'low' : 'none'));
+
+	ndc_json(200, ['member' => ['id' => (int) $u['id'], 'name' => $u['name'], 'email' => $u['email'], 'city' => $u['city'], 'joined' => (int) $u['created_at']],
+		'tokens' => $t, 'opponents' => array_slice($opp, 0, 50), 'games' => array_slice($games, 0, 100), 'flags' => $flags, 'level' => $level,
+		'linked' => array_values($links)]);
+}
+
 function ndc_act_admin_settings(array $in): void {
 	ndc_require_admin();
 	foreach (NDC_EDITABLE_SETTINGS as $k) {
