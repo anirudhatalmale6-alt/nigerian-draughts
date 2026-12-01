@@ -67,7 +67,7 @@ function ndc_act_cashout(array $in): void {
 	if (ndc_balance((int) $u['id']) < $tokens) { $db->rollBack(); ndc_json(422, ['error' => 'You don\'t have that many tokens.']); }
 	$refundable = ndc_refundable((int) $u['id']);
 	if ($tokens > $refundable) { $db->rollBack(); ndc_json(422, ['error' => "You can refund up to $refundable tokens." . (ndc_balance((int) $u['id']) > $refundable ? " Free welcome tokens, and anything won with them, can't be refunded." : '')]); }
-	// Refund value of the tokens, less the processing charge (15% by default, set in the admin page).
+	// Refund value of the tokens, less the service charge (15% by default, set in the admin page).
 	$gross = $tokens * (int) ndc_setting('token_ngn');
 	$amount = $gross - (int) round($gross * min(100, (int) ndc_setting('cashout_fee_pct')) / 100);
 	$db->prepare('INSERT INTO cashouts (user_id, tokens, amount_ngn, bank_name, account_no, account_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -76,6 +76,6 @@ function ndc_act_cashout(array $in): void {
 	// The tokens are set aside at once, so they can't be staked while the request waits.
 	ndc_ledger((int) $u['id'], -$tokens, 'cashout', "cashout:$cid", 'Cash-out request #' . $cid);
 	$db->commit();
-	ndc_notify("Cash-out request #$cid: {$u['name']} - " . number_format($amount) . ' Naira', "{$u['name']} ({$u['email']}) asks to cash out $tokens tokens: pay " . number_format($amount) . " Naira (after the " . ndc_setting('cashout_fee_pct') . "% processing charge).\nBank: $bank\nAccount: $acct ($name)\n\nPay it, then mark it paid in the admin page: " . ndc_site() . "/admin.html\n");
+	ndc_notify("Cash-out request #$cid: {$u['name']} - " . number_format($amount) . ' Naira', "{$u['name']} ({$u['email']}) asks to cash out $tokens tokens: pay " . number_format($amount) . " Naira (after the " . ndc_setting('cashout_fee_pct') . "% service charge).\nBank: $bank\nAccount: $acct ($name)\n\nPay it, then mark it paid in the admin page: " . ndc_site() . "/admin.html\n");
 	ndc_json(200, ['ok' => true, 'id' => $cid, 'amount' => $amount]);
 }

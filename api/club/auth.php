@@ -73,7 +73,7 @@ function ndc_act_me(): void {
 	$open = ndc_setting('club_open') === '1';
 	$base = ['open' => $open, 'preview' => ndc_has_preview(), 'money' => ndc_setting('money_enabled') === '1',
 		'tokenNgn' => (int) ndc_setting('token_ngn'), 'rake' => (int) ndc_setting('rake_pct'), 'execPoints' => (int) ndc_setting('exec_points'),
-		'maxStake' => (int) ndc_setting('max_stake'), 'starter' => (int) ndc_setting('starter_tokens'), 'paidMembership' => ndc_setting('paid_membership') === '1',
+		'maxStake' => (int) ndc_setting('max_stake'), 'starter' => (int) ndc_setting('starter_tokens'), 'cashoutFee' => (int) ndc_setting('cashout_fee_pct'), 'paidMembership' => ndc_setting('paid_membership') === '1',
 		'membershipNgn' => (int) ndc_setting('membership_ngn'), 'freeUntil' => ndc_setting('free_until')];
 	if (!$u) ndc_json(200, $base + ['user' => null]);
 	ndc_json(200, $base + ['user' => ndc_public_user($u) + [

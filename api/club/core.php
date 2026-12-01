@@ -17,7 +17,7 @@ const NDC_DEFAULT_SETTINGS = [
 	'membership_ngn' => '5000',
 	'token_ngn' => '500',
 	'rake_pct' => '15',
-	'cashout_fee_pct' => '15',     // processing charge when tokens are refunded (cash-out)
+	'cashout_fee_pct' => '15',     // service charge when tokens are refunded (cash-out)
 	'starter_tokens' => '3',
 	'exec_points' => '1000',
 	'points_win' => '3', 'points_draw' => '1', 'points_loss' => '1',

@@ -116,7 +116,7 @@
 		const src = (() => { try { return localStorage.getItem('ndc-src') || ''; } catch (e) { return ''; } })();
 		view.innerHTML = `<div class="card" style="max-width:460px;margin:20px auto">
 			<div class="tabs"><button class="${signup ? '' : 'on'}" data-go="#login">Log in</button><button class="${signup ? 'on' : ''}" data-go="#signup">Join the club</button></div>
-			${signup ? `<p class="muted" style="margin-top:0">Membership is <b class="good">free until ${esc(fmtLongDate(cfg.freeUntil))}</b>. ${cfg.starter > 0 ? `You get ${cfg.starter} free welcome tokens to begin (free tokens, and anything won with them, can't be refunded).` : 'Play for points for free; buy tokens when you want to play for stakes.'}</p>` : ''}
+			${signup ? `<p class="muted" style="margin-top:0">Membership is <b class="good">free until ${esc(fmtLongDate(cfg.freeUntil))}</b>. ${cfg.starter > 0 ? `You get ${cfg.starter} free welcome tokens to begin (free tokens, and anything won with them, can't be refunded).` : `Play for free (points and leaderboard). Buy tokens to play for tokens, and refund all your tokens at any time (minus ${cfg.cashoutFee}% service charge).`}</p>` : ''}
 			${!cfg.open && !cfg.preview ? '<p class="notice">The club opens very soon. Players on the waiting list will get an email on opening day.</p>' : ''}
 			<form class="stack" id="authForm" novalidate>
 				${signup ? '<label>Player name <small>(other players see this)</small><input name="name" required maxlength="60" autocomplete="nickname"></label>' : ''}
@@ -434,7 +434,7 @@
 				<p>Membership: ${w.member ? `<b class="good">active</b> until ${esc(fmtLongDate(w.memberUntil))}` : '<b class="bad">expired</b>'}</p>
 				${w.paidMembership && (!w.member || w.memberUntil < new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10)) ? `<button id="payMem">${w.member ? 'Renew' : 'Pay'} membership (${ngn(w.membershipNgn)} / year)</button>` : ''}
 				${w.money ? `<h3 style="margin-top:14px">Buy tokens</h3><form class="row" id="buyF"><input name="tokens" type="number" min="1" max="500" value="5" style="max-width:110px"><button class="primary">Get payment details</button></form><div id="buyOut"></div>
-				<h3 style="margin-top:18px">Cash out</h3><p class="muted" style="margin:0">Refund of your tokens to your bank account, less a ${w.cashoutFee}% processing charge. You can refund <b>${w.refundable}</b> token${w.refundable === 1 ? '' : 's'} now.${w.tokens > w.refundable ? " Free welcome tokens, and tokens won with them, can't be refunded (they still play like normal tokens)." : ''}</p><form class="stack" id="coF"><label>Tokens <small id="coAmt"></small><input name="tokens" type="number" min="1" max="${w.refundable}" required></label>
+				<h3 style="margin-top:18px">Cash out</h3><p class="muted" style="margin:0">Refund all your tokens to your bank account at any time (minus ${w.cashoutFee}% service charge). You can refund <b>${w.refundable}</b> token${w.refundable === 1 ? '' : 's'} now.${w.tokens > w.refundable ? " Free welcome tokens, and tokens won with them, can't be refunded (they still play like normal tokens)." : ''}</p><form class="stack" id="coF"><label>Tokens <small id="coAmt"></small><input name="tokens" type="number" min="1" max="${w.refundable}" required></label>
 				<label>Bank<input name="bank" required maxlength="60"></label><label>Account number<input name="account" required inputmode="numeric" maxlength="10" pattern="\\d{10}"></label>
 				<label>Account name<input name="accountName" required maxlength="80"></label><p class="err" id="coErr"></p><button>Request cash-out</button></form>`
 				: '<p class="notice">Buying tokens and cash-out will open soon. For now, games are for points.</p>'}
@@ -445,7 +445,7 @@
 		const bf = document.getElementById('buyF');
 		if (bf) bf.addEventListener('submit', async (e) => { e.preventDefault(); try { const r = await post('buy', { tokens: +e.target.tokens.value }); document.getElementById('buyOut').innerHTML = payBox(r); } catch (er) { toast(er.message); } });
 		const cf = document.getElementById('coF');
-		if (cf) cf.tokens.addEventListener('input', () => { const n = +cf.tokens.value || 0, g = n * w.tokenNgn; document.getElementById('coAmt').textContent = n ? `(you receive ${ngn(g - Math.round(g * w.cashoutFee / 100))})` : ''; });
+		if (cf) cf.tokens.addEventListener('input', () => { const n = +cf.tokens.value || 0, g = n * w.tokenNgn; document.getElementById('coAmt').textContent = n ? `(you receive ${ngn(g - Math.round(g * w.cashoutFee / 100))} after the ${w.cashoutFee}% service charge)` : ''; });
 		if (cf) cf.addEventListener('submit', async (e) => { e.preventDefault(); try { await post('cashout', Object.fromEntries(new FormData(e.target))); toast('Cash-out requested ✔'); walletView(); } catch (er) { document.getElementById('coErr').textContent = er.message; } });
 		const pm = document.getElementById('payMem');
 		if (pm) pm.onclick = async () => { try { const r = await post('pay_membership'); pm.insertAdjacentHTML('afterend', payBox(r)); pm.remove(); } catch (er) { toast(er.message); } };
