@@ -29,7 +29,7 @@ function ndc_act_buy(array $in): void {
 	$u = ndc_require_user();
 	if (ndc_setting('money_enabled') !== '1') ndc_json(422, ['error' => 'Token sales are not switched on yet.']);
 	$tokens = (int) ($in['tokens'] ?? 0);
-	if ($tokens < 1) ndc_json(422, ['error' => 'Choose how many tokens you want (1 or more).']);
+	if ($tokens < 1) ndc_json(422, ['error' => 'Please enter how many tokens you want.']);
 	if ($tokens > 1000000) ndc_json(422, ['error' => 'That is a very large order. Please split it into smaller orders.']); // only a guard against typos
 	$pending = ndc_club_db()->prepare("SELECT COUNT(*) FROM purchases WHERE user_id = ? AND status = 'pending'");
 	$pending->execute([$u['id']]);
