@@ -1,0 +1,4 @@
+# Club modules are included by api/club.php only.
+Require all denied
+RewriteEngine On
+RewriteRule ^ - [F]

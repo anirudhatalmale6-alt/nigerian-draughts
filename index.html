@@ -241,7 +241,7 @@ footer a { color: var(--accent); }
 	const matchEl = document.getElementById('match');
 	const modeEl = document.getElementById('mode');
 	const sideEl = document.getElementById('side');
-	let state, history, flipped = false, selected = null, partial = [], lastMove = null, thinking = false, worker = null;
+	let state, state0 = null, history, flipped = false, selected = null, partial = [], lastMove = null, thinking = false, worker = null;
 	// aiRequest numbers each computer search: a reply for an older position (after New game, Undo or a
 	// settings change) is dropped instead of being played on the new board.
 	let aiRequest = 0, anim = null;
@@ -296,7 +296,7 @@ footer a { color: var(--accent); }
 	function start(resetMatch) {
 		stopCountdown(); aiRequest++; anim = null; ended = null;
 		if (resetMatch) { match = { a: 0, b: 0 }; p1 = 'w'; }
-		state = D.newGame(); history = []; selected = null; partial = []; lastMove = null; thinking = false;
+		state = D.newGame(); state0 = state; history = []; selected = null; partial = []; lastMove = null; thinking = false;
 		flipped = isAI() && sideEl.value === 'b';
 		render(); maybeAI();
 	}
@@ -421,11 +421,23 @@ footer a { color: var(--accent); }
 		afterMove();
 	}
 
+	/* Anonymous counts for the club's statistics page: a game against the computer started / ended (no personal data). */
+	let tracked = null;
+	function track(ev) {
+		if (!isAI()) return;
+		try {
+			fetch('api/club.php?a=track', { method: 'POST', keepalive: true, headers: { 'X-NDC': '1', 'Content-Type': 'application/json' },
+				body: JSON.stringify({ ev, level: Number(modeEl.value.slice(2)) }) }).catch(() => {});
+		} catch (e) { /* offline */ }
+	}
+
 	/** After every move: either the game is over (score it, count down to the next game) or play on. */
 	function afterMove() {
+		if (isAI() && tracked !== state0) { tracked = state0; track('start'); }
 		const res = D.result(state);
 		if (res) {
 			ended = res;
+			if (isAI()) track(res === 'draw' ? 'draw' : res === sideEl.value ? 'win' : 'loss');
 			if (res !== 'draw') { if (res === aColor()) match.a++; else match.b++; }
 			Sound.play(res === 'draw' ? 'move' : (!isAI() || res === aColor()) ? 'win' : 'lose');
 			countdown = 8;
@@ -532,6 +544,35 @@ footer a { color: var(--accent); }
 		if (el && n >= 10) el.textContent = `🔥 ${n} players already waiting`;
 	};
 	api('stats.php').then((d) => showWaiting(d.waiting)).catch(() => {});
+
+	// Advert links (?src=code): remembered for sign-up and counted once per day on the statistics page.
+	try {
+		const src = new URLSearchParams(location.search).get('src');
+		if (src && /^[a-z0-9_-]{1,40}$/i.test(src)) {
+			localStorage.setItem('ndc-src', src.toLowerCase());
+			const k = 'ndc-visit-' + src + '-' + new Date().toISOString().slice(0, 10);
+			if (!localStorage.getItem(k)) {
+				localStorage.setItem(k, '1');
+				fetch('api/club.php?a=visit', { method: 'POST', headers: { 'X-NDC': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ src }) }).catch(() => {});
+			}
+		}
+	} catch (e) { /* private mode */ }
+
+	// Once the club is open, "Join" takes players straight to sign-up (free membership) instead of the waiting list.
+	fetch('api/club.php?a=me', { credentials: 'same-origin' }).then((r) => r.json()).then((c) => {
+		if (!c || (!c.open && !c.preview && !(c.user && c.user.role === 'admin'))) return;
+		document.querySelectorAll('[data-open="join"]').forEach((b) => {
+			const a = document.createElement('a');
+			a.className = b.className; a.href = c.user ? 'club.html#lobby' : 'club.html#signup';
+			a.textContent = c.user ? 'Play members live' : (b.classList.contains('big') ? 'Join the club free & play live' : 'Join the club');
+			a.style.textDecoration = 'none'; a.style.display = 'inline-block'; a.style.borderRadius = '10px'; a.style.padding = b.classList.contains('big') ? '.75rem 1.2rem' : '.6rem .8rem';
+			b.replaceWith(a);
+		});
+		const how = document.querySelector('.topnav a[href="how-to-play.html"]');
+		if (how) how.insertAdjacentHTML('beforebegin', '<a href="club.html#live">Live now</a>');
+		const w = document.getElementById('waiting');
+		if (w) w.textContent = c.user ? `Welcome back, ${c.user.name}!` : 'Free membership · live games · tournaments';
+	}).catch(() => {});
 
 	// Open / close the dialogs.
 	document.addEventListener('click', (e) => {

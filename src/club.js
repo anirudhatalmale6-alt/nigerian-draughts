@@ -1,0 +1,482 @@
+/* Naija Draft Club — members' pages: sign-up/login, lobby, live games, watching, tournaments, wallet. */
+(function () {
+	'use strict';
+	const D = window.Draughts;
+	const view = document.getElementById('view');
+	const nav = document.getElementById('nav');
+	const API = 'api/club.php';
+
+	// Banter buttons: the server stores only the number, so these texts can be changed here any time.
+	const BANTER = ['Na me get this game! 😎', 'You don enter trap! 😂', 'Oya play now!', 'Wahala dey o!', 'Take am easy 😅',
+		'This one na big man move!', 'Na wa for you o!', 'No vex, I go chop am 🍽️', 'Good move! 👏', 'Well played!',
+		'Hurry up, clock dey run! ⏰', 'I dey come for your king 👑', 'Thank you for the game 🙏', 'Rematch? 🔁', 'You sabi play!', 'Small small, I go win!'];
+	const EMOJI = ['😂', '🔥', '👑', '👏', '😮', '😎', '🙏', '💪'];
+
+	let me = null, cfg = {}, timer = null, gameCtl = null;
+
+	/* ---------- helpers ---------- */
+	const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+	const ngn = (n) => '₦' + Number(n || 0).toLocaleString('en-NG');
+	const fmtDate = (t) => new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+	function toast(msg) {
+		const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t);
+		setTimeout(() => t.remove(), 3200);
+	}
+	async function api(action, body, method) {
+		const isGet = method === 'GET' || (body === undefined && method !== 'POST');
+		const url = `${API}?a=${action}` + (isGet && body ? '&' + new URLSearchParams(body) : '');
+		let res;
+		try {
+			res = await fetch(url, { method: isGet ? 'GET' : 'POST', credentials: 'same-origin', headers: { 'X-NDC': '1', 'Content-Type': 'application/json' }, body: isGet ? undefined : JSON.stringify(body || {}) });
+		} catch (e) { throw Object.assign(new Error('No connection. Check your internet and try again.'), { offline: true }); }
+		let data = {};
+		try { data = await res.json(); } catch (e) { /* empty */ }
+		if (!res.ok) {
+			if (data.login) { me = null; drawNav(); if (!location.hash.startsWith('#login') && !location.hash.startsWith('#signup')) { sessionStorage.setItem('ndc-after', location.hash); location.hash = '#login'; } }
+			throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status, data });
+		}
+		return data;
+	}
+	const get = (a, q) => api(a, q || null, 'GET');
+	const post = (a, b) => api(a, b || {}, 'POST');
+	function stop() { clearTimeout(timer); timer = null; if (gameCtl) { gameCtl.stop(); gameCtl = null; } }
+
+	/* Small synthesised sounds, same as the computer game. */
+	const Sound = (() => {
+		let ctx = null, on = true;
+		try { on = localStorage.getItem('ndc-sound') !== 'off'; } catch (e) { /* private mode */ }
+		const tone = (f, at, dur, type = 'sine', vol = 0.18) => {
+			const o = ctx.createOscillator(), g = ctx.createGain();
+			o.type = type; o.frequency.setValueAtTime(f, ctx.currentTime + at);
+			g.gain.setValueAtTime(0.0001, ctx.currentTime + at); g.gain.exponentialRampToValueAtTime(vol, ctx.currentTime + at + 0.01);
+			g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + at + dur);
+			o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + at); o.stop(ctx.currentTime + at + dur + 0.02);
+		};
+		const s = {
+			move: () => tone(320, 0, 0.07, 'triangle', 0.22),
+			capture: () => { tone(180, 0, 0.09, 'square', 0.12); tone(120, 0.05, 0.12, 'triangle', 0.2); },
+			win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.12, 0.25, 'triangle', 0.16)),
+			lose: () => [392, 330, 262].forEach((f, i) => tone(f, i * 0.16, 0.3, 'sine', 0.16)),
+			ping: () => tone(880, 0, 0.12, 'sine', 0.12),
+		};
+		return { play(n) { if (!on) return; try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); s[n](); } catch (e) { /* no audio */ } } };
+	})();
+
+	/* ---------- navigation ---------- */
+	function drawNav() {
+		const h = location.hash.split('=')[0] || '#lobby';
+		const link = (href, label) => `<a href="${href}" class="${h === href ? 'on' : ''}">${label}</a>`;
+		nav.innerHTML = (me
+			? link('#lobby', 'Lobby') + link('#live', 'Live now') + link('#tournaments', 'Tournaments') + link('#leaderboard', 'Leaders') + link('#wallet', 'Wallet') +
+				(me.role === 'umpire' || me.role === 'admin' ? link('#umpire', 'Umpire') : '') + (me.role === 'admin' ? '<a href="admin.html">Admin</a>' : '') +
+				link('#profile', `<span class="chip">${esc(me.name)} · <span class="tk">${me.tokens} 🪙</span></span>`)
+			: link('#live', 'Live now') + link('#tournaments', 'Tournaments') + link('#leaderboard', 'Leaders') + link('#login', 'Log in') + '<a href="#signup" class="btn-primary" style="border-radius:9px">Join</a>')
+			+ '<a href="./">vs Computer</a>';
+	}
+	async function refreshMe() {
+		const r = await get('me');
+		cfg = r; me = r.user;
+		drawNav();
+		return r;
+	}
+
+	/* ---------- router ---------- */
+	async function route() {
+		stop();
+		view.onclick = null;
+		const [key, arg] = location.hash.slice(1).split('=');
+		drawNav();
+		window.scrollTo(0, 0);
+		try {
+			if (key === 'reset' && arg) return resetView(arg);
+			if (key === 'c' && arg) return challengeLink(arg);
+			if (key === 'watch' && arg) return gameView(+arg, true);
+			if (key === 'live') return liveView();
+			if (key === 'leaderboard') return leaderboardView();
+			if (key === 't' && arg) return tournamentView(+arg);
+			if (key === 'tournaments') return tournamentsView();
+			if (key === 'signup') return authView('signup');
+			if (key === 'forgot') return forgotView();
+			if (!me || key === 'login') return authView('login');
+			if (!cfg.open && !cfg.preview && me.role !== 'admin' && me.role !== 'umpire') return closedView();
+			if (key === 'game' && arg) return gameView(+arg, false);
+			if (key === 'wallet') return walletView();
+			if (key === 'profile') return profileView();
+			if (key === 'umpire') return umpireView();
+			return lobbyView();
+		} catch (e) {
+			view.innerHTML = `<div class="card"><p class="bad">${esc(e.message)}</p><button onclick="location.reload()">Try again</button></div>`;
+		}
+	}
+	window.addEventListener('hashchange', route);
+
+	/* ---------- account ---------- */
+	function authView(mode) {
+		const signup = mode === 'signup';
+		const src = (() => { try { return localStorage.getItem('ndc-src') || ''; } catch (e) { return ''; } })();
+		view.innerHTML = `<div class="card" style="max-width:460px;margin:20px auto">
+			<div class="tabs"><button class="${signup ? '' : 'on'}" data-go="#login">Log in</button><button class="${signup ? 'on' : ''}" data-go="#signup">Join the club</button></div>
+			${signup ? `<p class="muted" style="margin-top:0">Membership is <b class="good">free until ${esc(fmtLongDate(cfg.freeUntil))}</b>. You get ${3} starter tokens to begin.</p>` : ''}
+			${!cfg.open && !cfg.preview ? '<p class="notice">The club opens very soon. Players on the waiting list will get an email on opening day.</p>' : ''}
+			<form class="stack" id="authForm" novalidate>
+				${signup ? '<label>Player name <small>(other players see this)</small><input name="name" required maxlength="60" autocomplete="nickname"></label>' : ''}
+				<label>Email<input name="email" type="email" required autocomplete="email" inputmode="email"></label>
+				<label>Password ${signup ? '<small>(at least 8 characters)</small>' : ''}<input name="password" type="password" required minlength="8" autocomplete="${signup ? 'new-password' : 'current-password'}"></label>
+				${signup ? `<label>WhatsApp number <small>(optional)</small><input name="phone" type="tel" maxlength="24" autocomplete="tel"></label>
+				<label>City or state<input name="city" maxlength="60" autocomplete="address-level1"></label>
+				<label>How did you hear about us?<select name="heard"><option value="">Choose…</option><option>Facebook</option><option>TikTok</option><option>YouTube</option><option>Instagram</option><option>WhatsApp</option><option>A friend</option><option>Newspaper</option><option>TV</option><option>Radio</option><option>Google</option><option>Other</option></select></label>` : ''}
+				<input name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+				<p class="err" id="authErr"></p>
+				<button class="primary" type="submit">${signup ? 'Create my account' : 'Log in'}</button>
+				${signup ? '' : '<a href="#forgot" class="muted" style="font-size:.88rem">Forgot your password?</a>'}
+			</form></div>`;
+		view.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { location.hash = b.dataset.go; }));
+		document.getElementById('authForm').addEventListener('submit', async (e) => {
+			e.preventDefault();
+			const f = Object.fromEntries(new FormData(e.target));
+			if (signup) f.src = src;
+			const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
+			try {
+				await post(signup ? 'signup' : 'login', f);
+				await refreshMe();
+				const after = sessionStorage.getItem('ndc-after'); sessionStorage.removeItem('ndc-after');
+				location.hash = after && !after.startsWith('#login') && !after.startsWith('#signup') ? after : '#lobby';
+				if (signup) toast('Welcome to the club! 🎉');
+			} catch (err) { document.getElementById('authErr').textContent = err.message; btn.disabled = false; }
+		});
+	}
+	function fmtLongDate(d) { try { return new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { return d; } }
+
+	function forgotView() {
+		view.innerHTML = `<div class="card" style="max-width:460px;margin:20px auto"><h2>Forgot your password?</h2>
+			<p class="muted">Enter your email and we'll send you a link to choose a new password.</p>
+			<form class="stack" id="fForm"><label>Email<input name="email" type="email" required autocomplete="email"></label>
+			<p class="err" id="fErr"></p><button class="primary">Send the link</button></form></div>`;
+		document.getElementById('fForm').addEventListener('submit', async (e) => {
+			e.preventDefault();
+			try { await post('reset_request', Object.fromEntries(new FormData(e.target))); view.querySelector('.card').innerHTML = '<h2>Check your email 📧</h2><p class="muted">If an account exists for that address, a reset link is on its way (check spam too). The link works for 1 hour.</p>'; }
+			catch (err) { document.getElementById('fErr').textContent = err.message; }
+		});
+	}
+	function resetView(token) {
+		view.innerHTML = `<div class="card" style="max-width:460px;margin:20px auto"><h2>Choose a new password</h2>
+			<form class="stack" id="rForm"><label>New password <small>(at least 8 characters)</small><input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+			<p class="err" id="rErr"></p><button class="primary">Save and log in</button></form></div>`;
+		document.getElementById('rForm').addEventListener('submit', async (e) => {
+			e.preventDefault();
+			try { await post('reset_do', { token, password: e.target.password.value }); await refreshMe(); toast('Password changed ✔'); location.hash = '#lobby'; }
+			catch (err) { document.getElementById('rErr').textContent = err.message; }
+		});
+	}
+	function closedView() {
+		view.innerHTML = `<div class="card" style="max-width:560px;margin:20px auto"><h2>Almost there! ⏳</h2><p>Hello ${esc(me.name)}, the club opens very soon. We'll email you on opening day.</p>
+			<p class="muted">Meanwhile, sharpen your skills against the computer.</p><a class="btn-primary" style="display:inline-block;padding:.6rem .9rem;border-radius:10px;text-decoration:none" href="./">Play the computer</a></div>`;
+	}
+
+	/* ---------- lobby ---------- */
+	async function lobbyView() {
+		view.innerHTML = `<div class="grid2">
+			<div class="card"><h2>Challenge a player</h2>
+				<div class="stack">
+					${cfg.money ? `<label>Stake <small>(tokens each; the winner gets ${100 - cfg.rake}% of both, the club keeps ${cfg.rake}%)</small><select id="stake">${[0, 1, 2, 5, 10, 20, 50].filter((n) => n <= cfg.maxStake).map((n) => `<option value="${n}">${n ? n + ' token' + (n > 1 ? 's' : '') : 'No stake (points only)'}</option>`).join('')}</select></label>` : '<p class="muted" style="margin:0">Games are for points. Every game counts for the leaderboard.</p>'}
+					<label>Room<select id="room"><option value="open">Open room</option><option value="executive">Executive room (${cfg.execPoints}+ points)</option></select></label>
+					<div class="row"><button class="primary" id="openCh">Post an open challenge</button><button id="linkCh">🔗 WhatsApp challenge link</button></div>
+					<p class="err" id="chErr"></p>
+				</div>
+				<h3 style="margin-top:16px">Online now</h3><div class="list" id="players"><p class="muted">Loading…</p></div>
+			</div>
+			<div class="card"><div id="resume"></div><h2>Challenges</h2><div class="list" id="challenges"><p class="muted">Loading…</p></div></div>
+		</div>`;
+		const opts = () => ({ stake: +(document.getElementById('stake')?.value || 0), room: document.getElementById('room').value });
+		const err = (m) => { document.getElementById('chErr').textContent = m; };
+		document.getElementById('openCh').onclick = async () => { err(''); try { await post('challenge', opts()); toast('Challenge posted. Waiting for a player…'); poll(); } catch (e) { err(e.message); } };
+		document.getElementById('linkCh').onclick = async () => {
+			err('');
+			try {
+				const r = await post('challenge', opts());
+				const text = `I challenge you to a game of Nigerian draughts on Naija Draft Club! ${opts().stake ? `Stake: ${opts().stake} tokens. ` : ''}Tap to play 👉 ${r.link}`;
+				window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+				poll();
+			} catch (e) { err(e.message); }
+		};
+		let seen = new Set();
+		async function poll() {
+			try {
+				const r = await get('lobby');
+				if (me) { me.tokens = r.tokens; drawNav(); }
+				if (r.myGame) {
+					if (location.hash === '#lobby' || location.hash === '') { location.hash = '#game=' + r.myGame; return; }
+				}
+				document.getElementById('resume').innerHTML = '';
+				document.getElementById('players').innerHTML = r.players.length ? r.players.map((p) => `<div class="item"><div class="who"><b><span class="dot ${p.playing ? 'busy' : ''}"></span>${esc(p.name)}</b><small>${esc(p.city || '')} · ${p.points} pts · ${p.wins}W ${p.losses}L ${p.draws}D${p.playing ? ' · playing' : ''}</small></div>
+					${p.playing ? '' : `<button class="small" data-ch="${p.id}">Challenge</button>`}</div>`).join('') : '<p class="muted">No one else is online right now. Post an open challenge or send a WhatsApp challenge link to a friend.</p>';
+				document.getElementById('challenges').innerHTML = r.challenges.length ? r.challenges.map((c) => `<div class="item"><div class="who"><b>${c.mine ? 'Your challenge' : esc(c.from.name)}${c.toMe ? ' <span class="badge">to you</span>' : ''}</b>
+					<small>${c.stake ? c.stake + ' tokens each' : 'For points'} · ${c.room === 'executive' ? 'Executive room' : 'Open room'} · ${Math.round(c.clock / 60)} min</small></div>
+					${c.mine ? `<button class="small danger" data-cancel="${c.code}">Cancel</button>` : `<button class="small primary" data-accept="${c.code}">Accept</button>`}</div>`).join('') : '<p class="muted">No open challenges yet.</p>';
+				r.challenges.filter((c) => c.toMe && !seen.has(c.code)).forEach((c) => { seen.add(c.code); Sound.play('ping'); toast(`${c.from.name} challenges you!`); });
+			} catch (e) { if (e.status === 403 && e.data && e.data.closed) return closedView(); }
+			timer = setTimeout(poll, 3000);
+		}
+		view.onclick = async (e) => {
+			const t = e.target.closest('button'); if (!t) return;
+			try {
+				if (t.dataset.ch) { await post('challenge', { ...opts(), to: +t.dataset.ch }); toast('Challenge sent!'); }
+				if (t.dataset.cancel) await post('cancel_challenge', { code: t.dataset.cancel });
+				if (t.dataset.accept) { const r = await post('accept', { code: t.dataset.accept }); location.hash = '#game=' + r.game; return; }
+				clearTimeout(timer); poll();
+			} catch (er) { toast(er.message); }
+		};
+		poll();
+	}
+
+	async function challengeLink(code) {
+		const c = await get('challenge_info', { code });
+		if (c.game) { location.hash = '#watch=' + c.game; return; }
+		view.innerHTML = `<div class="card" style="max-width:480px;margin:20px auto;text-align:center"><h2>⚔️ ${esc(c.from)} challenges you!</h2>
+			<p class="muted">${c.stake ? c.stake + ' tokens each' : 'A game for points'} · ${c.room === 'executive' ? 'Executive room' : 'Open room'}</p>
+			${c.status !== 'open' ? '<p class="bad">This challenge is no longer open.</p><a href="#lobby">Go to the lobby</a>' : me
+				? '<button class="primary" id="acc">Accept and play</button><p class="err" id="aErr"></p>'
+				: '<p>Log in or join the club (free) to accept.</p><div class="row" style="justify-content:center"><a href="#signup" class="btn-primary" style="padding:.6rem .9rem;border-radius:10px;text-decoration:none">Join free</a><a href="#login">Log in</a></div>'}</div>`;
+		if (!me) sessionStorage.setItem('ndc-after', '#c=' + code);
+		const b = document.getElementById('acc');
+		if (b) b.onclick = async () => { try { const r = await post('accept', { code }); location.hash = '#game=' + r.game; } catch (e) { document.getElementById('aErr').textContent = e.message; } };
+	}
+
+	/* ---------- live game (playing or watching) ---------- */
+	async function gameView(id, watching) {
+		view.innerHTML = `<div class="game"><div class="board-col">
+				<div class="pbar" id="topBar"></div><div id="board" class="board"></div><div class="pbar" id="botBar"></div>
+			</div><aside class="side">
+				<div class="card"><div class="gstatus" id="gstat">Loading…</div><div class="row" id="gbtns" style="margin-top:10px"></div></div>
+				<div class="card" id="banterCard" hidden><h3>Banter</h3><div class="banter" id="banter"></div><div class="banter emojis" id="emojis" style="margin-top:8px"></div></div>
+				<div class="card"><h3>Share</h3><div class="row"><button id="shareW">📣 Invite people to watch</button><a href="stream.html?id=${id}" target="_blank" rel="noopener">🎥 Stream mode</a></div></div>
+			</aside></div>`;
+		let g = null, ply = -1, ev = 0, myColor = '', ended = false, pollT = null, clockT = null, sending = false, stopped = false;
+		const bv = window.BoardView(document.getElementById('board'), {
+			onStep: (m) => Sound.play(m.captures.length ? 'capture' : 'move'),
+			onRender: (info) => { if (g && !ended) status(info); },
+			onMove: async (move) => {
+				sending = true;
+				try { const r = await post('move', { id, ply, move }); ply = r.ply; }
+				catch (e) { toast(e.message); ply = -1; }
+				sending = false; tick(true);
+			},
+		});
+		const banterEl = document.getElementById('banter');
+		const emojiEl = document.getElementById('emojis');
+		banterEl.innerHTML = BANTER.map((t, i) => `<button data-b="${i}">${esc(t)}</button>`).join('');
+		emojiEl.innerHTML = EMOJI.map((t, i) => `<button data-e="${i}" aria-label="emoji">${t}</button>`).join('');
+		document.getElementById('banterCard').addEventListener('click', async (e) => {
+			const b = e.target.closest('button'); if (!b) return;
+			try { await post('banter', { id, kind: b.dataset.e !== undefined ? 'emoji' : 'banter', n: +(b.dataset.e ?? b.dataset.b) }); tick(true); } catch (er) { toast(er.message); }
+		});
+		document.getElementById('shareW').onclick = () => {
+			const text = g ? `Watch ${g.white.name} vs ${g.black.name} live on Naija Draft Club 👉 ${location.origin}${location.pathname}#watch=${id}` : '';
+			window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+		};
+		const fmt = (ms) => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+		let clockBase = null;
+		function drawBars() {
+			const bottom = myColor || 'w', top = bottom === 'w' ? 'b' : 'w';
+			const bar = (c) => { const p = c === 'w' ? g.white : g.black; return `<span class="nm"><span class="seed-ico ${c}"></span>${esc(p ? p.name : '?')} <small>${p ? p.points + ' pts' : ''}</small></span><span class="clock" id="clk-${c}"></span>`; };
+			document.getElementById('topBar').innerHTML = bar(top);
+			document.getElementById('botBar').innerHTML = bar(bottom);
+			drawClocks();
+		}
+		function drawClocks() {
+			if (!g || !clockBase) return;
+			const run = g.status === 'active' && !bv.busy ? bv.state.turn : null;
+			for (const c of ['w', 'b']) {
+				const el = document.getElementById('clk-' + c); if (!el) continue;
+				let ms = clockBase.clock[c];
+				if (run === c && c === clockBase.turn) ms -= Date.now() - clockBase.at;
+				ms = Math.max(0, ms);
+				el.textContent = fmt(ms);
+				el.className = 'clock' + (run === c ? ' run' : '') + (ms < 30000 && g.status === 'active' ? ' low' : '');
+			}
+		}
+		function bubble(color, html, emoji) {
+			const bar = document.getElementById((myColor || 'w') === color ? 'botBar' : 'topBar');
+			if (!bar) return;
+			bar.querySelectorAll('.bubble').forEach((b) => b.remove());
+			const b = document.createElement('div'); b.className = 'bubble' + (emoji ? ' emoji' : ''); b.innerHTML = html; bar.appendChild(b);
+			setTimeout(() => b.remove(), 4000);
+		}
+		function status(info) {
+			const st = document.getElementById('gstat'), btns = document.getElementById('gbtns');
+			if (!st || !g) return;
+			if (g.status !== 'active') {
+				const res = g.result === 'draw' ? 'Draw' : `${g.result === 'w' ? g.white.name : g.black.name} wins!`;
+				const why = { win: 'No moves left for the other side.', time: 'Time ran out.', resign: 'The other player resigned.', agreed: 'Draw agreed.', few: 'Only 1 or 2 seeds each, 4 moves without a capture.', quiet: '25 moves each without a capture.' }[g.reason] || '';
+				const mine = myColor && g.result !== 'draw' ? (g.result === myColor ? ' 🎉' : '') : '';
+				st.innerHTML = `${esc(res)}${mine}<small>${why}${g.stake ? ` · Stake: ${g.stake} tokens each` : ''}</small>`;
+				btns.innerHTML = watching ? '<a href="#live">More live games</a>' : '<a href="#lobby" class="btn-primary" style="padding:.6rem .9rem;border-radius:10px;text-decoration:none">Back to the lobby</a>';
+				return;
+			}
+			const turnName = bv.state.turn === 'w' ? g.white.name : g.black.name;
+			const yours = myColor && bv.state.turn === myColor;
+			st.innerHTML = (yours ? 'Your move' : `${esc(turnName)} to play`) + (info && info.selecting ? '<small>Keep jumping! Tap the next glowing square.</small>' : info && info.mustCapture ? '<small>A capture is compulsory.</small>' : '') +
+				(g.stake ? `<small>Stake: ${g.stake} tokens each</small>` : '') + (g.drawOffer && g.drawOffer !== myColor && myColor ? '<small class="good">Your opponent offers a draw.</small>' : '');
+			if (watching || !myColor) { btns.innerHTML = '<span class="muted">You are watching.</span>'; return; }
+			btns.innerHTML = (g.drawOffer && g.drawOffer !== myColor ? '<button class="small primary" data-d="accept">Accept draw</button><button class="small" data-d="decline">Decline</button>'
+				: g.drawOffer === myColor ? '<span class="muted">Draw offered…</span>' : '<button class="small" data-d="offer">Offer a draw</button>') + '<button class="small danger" id="resign">Resign</button>';
+		}
+		document.getElementById('gbtns').addEventListener('click', async (e) => {
+			const b = e.target.closest('button'); if (!b) return;
+			try {
+				if (b.id === 'resign') { if (!confirm('Resign this game?')) return; await post('resign', { id }); }
+				if (b.dataset.d) await post('draw', { id, do: b.dataset.d });
+				tick(true);
+			} catch (er) { toast(er.message); }
+		});
+		async function tick(now) {
+			clearTimeout(pollT);
+			if (stopped) return;
+			try {
+				const r = await get('game', { id, since: ply, ev });
+				const first = !g;
+				g = r;
+				if (first) {
+					myColor = watching ? '' : r.me;
+					document.getElementById('banterCard').hidden = !myColor;
+					bv.set(r.state, { lastMove: r.last || null, flipped: myColor === 'b', myColor: myColor || null });
+					ply = r.ply; drawBars();
+				} else if (!sending) {
+					if (r.moves.length && r.ply === ply + r.moves.length && !bv.busy) {
+						// Show each new move jump by jump.
+						const queue = r.moves.slice();
+						const next = () => { const m = queue.shift(); if (!m) { bv.set(r.state, { myColor: myColor || null }); status(); return; } bv.animate(m.move, next); };
+						ply = r.ply; next();
+					} else if (r.ply !== ply && !bv.busy) {
+						bv.set(r.state, { lastMove: null, myColor: myColor || null }); ply = r.ply;
+					}
+				}
+				clockBase = { clock: r.clock, turn: r.state.turn, at: Date.now() - (Date.now() % 1) };
+				for (const e of r.events) {
+					ev = Math.max(ev, e.id);
+					const color = g.white && e.user === g.white.id ? 'w' : 'b';
+					if (e.kind === 'banter' && BANTER[+e.p]) bubble(color, esc(BANTER[+e.p]));
+					if (e.kind === 'emoji' && EMOJI[+e.p]) bubble(color, EMOJI[+e.p], true);
+					if (e.kind === 'draw' && !first) bubble(color, '🤝 Draw?');
+				}
+				if (r.status !== 'active' && !ended) {
+					ended = true;
+					if (!first && myColor) Sound.play(r.result === myColor ? 'win' : r.result === 'draw' ? 'move' : 'lose');
+					bv.set(r.state, { myColor: null });
+					refreshMe().catch(() => {});
+				}
+				status();
+				drawClocks();
+			} catch (e) { if (e.status === 404) { view.innerHTML = '<div class="card"><p>Game not found.</p><a href="#lobby">Lobby</a></div>'; return; } }
+			if (!ended) pollT = setTimeout(tick, document.hidden ? 4000 : 1000);
+		}
+		clockT = setInterval(drawClocks, 250);
+		gameCtl = { stop() { stopped = true; clearTimeout(pollT); clearInterval(clockT); } };
+		tick(true);
+	}
+
+	/* ---------- live now, leaderboard ---------- */
+	async function liveView() {
+		view.innerHTML = '<div class="card"><h2>🔴 Live now</h2><p class="muted" style="margin-top:0">Watch members play right now. Tap a game to watch it move by move.</p><div class="list" id="liveList">Loading…</div></div>';
+		const load = async () => {
+			const r = await get('live');
+			document.getElementById('liveList').innerHTML = r.games.length ? r.games.map((g) => `<a class="item" style="text-decoration:none;color:inherit" href="#watch=${g.id}"><div class="who"><b>${esc(g.white?.name)} vs ${esc(g.black?.name)}</b>
+				<small>${g.moves} moves${g.stake ? ` · ${g.stake} tokens` : ''}${g.room === 'executive' ? ' · Executive' : ''}${g.tournament ? ' · Tournament' : ''}</small></div><span class="badge">Watch ▶</span></a>`).join('')
+				: '<p class="muted">No games right now. Check back soon, or <a href="#lobby">start one</a>!</p>';
+			timer = setTimeout(load, 8000);
+		};
+		load();
+	}
+	async function leaderboardView() {
+		const r = await get('leaderboard');
+		view.innerHTML = `<div class="card"><h2>🏆 Leaderboard</h2><p class="muted" style="margin-top:0">Points: win 3, draw 1, loss 1 (every game counts). ${r.execPoints} points opens the Executive room.</p>
+			<div class="table-wrap"><table><tr><th>#</th><th>Player</th><th>City</th><th>Points</th><th>W</th><th>L</th><th>D</th></tr>
+			${r.players.map((p, i) => `<tr><td>${i + 1}</td><td><b>${esc(p.name)}</b>${p.points >= r.execPoints ? ' <span class="badge">Executive</span>' : ''}</td><td>${esc(p.city)}</td><td><b>${p.points}</b></td><td>${p.wins}</td><td>${p.losses}</td><td>${p.draws}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No games played yet.</td></tr>'}
+			</table></div></div>`;
+	}
+
+	/* ---------- tournaments ---------- */
+	async function tournamentsView() {
+		const r = await get('tournaments');
+		view.innerHTML = `<div class="card"><h2>🏅 Tournaments</h2><div class="list">${r.tournaments.map((t) => `<div class="item"><div class="who"><b><a href="#t=${t.id}">${esc(t.name)}</a></b>
+			<small>${t.startsAt ? esc(t.startsAt) + ' · ' : ''}${t.players}/${t.maxPlayers} players · ${t.status === 'registration' ? 'Registration open' : t.status === 'running' ? 'Playing round ' + t.round : 'Finished'}${t.prizes[0] ? ' · 1st prize ' + ngn(t.prizes[0]) : ''}${t.room === 'executive' ? ' · Executive' : ''}${t.entryTokens ? ` · Entry ${t.entryTokens} tokens` : ' · Free entry'}</small></div>
+			${t.status === 'registration' && me ? (t.joined ? `<button class="small" data-leave="${t.id}">Leave</button>` : `<button class="small primary" data-join="${t.id}">Join</button>`) : `<a href="#t=${t.id}">View</a>`}</div>`).join('') || '<p class="muted">No tournaments yet. Watch this space!</p>'}</div></div>`;
+		view.onclick = async (e) => {
+			const b = e.target.closest('button'); if (!b) return;
+			try { if (b.dataset.join) await post('t_join', { id: +b.dataset.join }); if (b.dataset.leave) await post('t_leave', { id: +b.dataset.leave }); tournamentsView(); refreshMe(); }
+			catch (er) { toast(er.message); }
+		};
+	}
+	async function tournamentView(id) {
+		const r = await get('tournament', { id });
+		const t = r.tournament;
+		const rounds = {};
+		r.matches.forEach((m) => { (rounds[m.round] = rounds[m.round] || []).push(m); });
+		const nRounds = Object.keys(rounds).length;
+		const rname = (n) => { const left = Math.max(...Object.keys(rounds).map(Number)) - n; return left === 0 && t.status === 'finished' ? 'Final' : `Round ${n}`; };
+		view.innerHTML = `<div class="card"><h2>${esc(t.name)}</h2><p class="muted" style="margin-top:0">${t.startsAt ? esc(t.startsAt) + ' · ' : ''}${t.status === 'registration' ? 'Registration open' : t.status === 'running' ? 'Playing round ' + t.round : 'Finished'} · Knockout${t.prizes[0] ? ` · Prizes: 1st ${ngn(t.prizes[0])}${t.prizes[1] ? `, 2nd ${ngn(t.prizes[1])}` : ''}${t.prizes[2] ? `, 3rd ${ngn(t.prizes[2])}` : ''}` : ''}</p>
+			${r.winners.length ? `<h3>🏆 Winners</h3><div class="list">${r.winners.map((w) => `<div class="item"><b>${['🥇', '🥈', '🥉'][w.place - 1]} ${esc(w.player?.name)}</b><span>${w.prize ? ngn(w.prize) : ''}${w.net !== undefined ? ` <small class="muted">(after tax ${ngn(w.net)}${w.paid ? ', paid' : ''})</small>` : ''}</span></div>`).join('')}</div>` : ''}
+			${nRounds ? `<h3 style="margin-top:14px">Bracket</h3><div class="bracket">${Object.keys(rounds).map((n) => `<div class="round"><b class="muted">${rname(+n)}</b>${rounds[n].map((m) => `<div class="m">${m.slot >= 1000 ? '<small class="muted">3rd place</small>' : ''}
+				<div class="${m.winner && m.p1 && m.winner === m.p1.id ? 'win' : ''}"><span>${m.p1 ? esc(m.p1.name) : '<i class="muted">bye</i>'}</span></div>
+				<div class="${m.winner && m.p2 && m.winner === m.p2.id ? 'win' : ''}"><span>${m.p2 ? esc(m.p2.name) : '<i class="muted">bye</i>'}</span></div>
+				${m.status === 'playing' ? `<a href="#watch=${m.game}">▶ Watch live</a>` : m.status === 'awaiting' ? '<small class="muted">Umpire confirming…</small>' : ''}${m.umpire ? `<small class="muted">Umpire: ${esc(m.umpire)}</small>` : ''}</div>`).join('')}</div>`).join('')}</div>`
+				: `<h3>Players (${r.players.length})</h3><p>${r.players.map((p) => esc(p.name)).join(', ') || '<span class="muted">No one yet.</span>'}</p>`}
+		</div>`;
+		if (t.status === 'running') timer = setTimeout(() => tournamentView(id), 10000);
+	}
+
+	/* ---------- wallet ---------- */
+	async function walletView() {
+		const w = await get('wallet');
+		me.tokens = w.tokens; drawNav();
+		const kinds = { starter: 'Welcome tokens', purchase: 'Bought', stake: 'Stake held', stake_back: 'Stake returned', win: 'Game won', cashout: 'Cash-out', cashout_back: 'Cash-out returned', adjust: 'Adjustment', entry: 'Tournament entry', entry_back: 'Entry refunded' };
+		view.innerHTML = `<div class="grid2"><div class="card"><h2>🪙 ${w.tokens} tokens</h2><p class="muted" style="margin-top:0">1 token = ${ngn(w.tokenNgn)}.</p>
+				<p>Membership: ${w.member ? `<b class="good">active</b> until ${esc(fmtLongDate(w.memberUntil))}` : '<b class="bad">expired</b>'}</p>
+				${w.paidMembership && (!w.member || w.memberUntil < new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10)) ? `<button id="payMem">${w.member ? 'Renew' : 'Pay'} membership (${ngn(w.membershipNgn)} / year)</button>` : ''}
+				${w.money ? `<h3 style="margin-top:14px">Buy tokens</h3><form class="row" id="buyF"><input name="tokens" type="number" min="1" max="500" value="5" style="max-width:110px"><button class="primary">Get payment details</button></form><div id="buyOut"></div>
+				<h3 style="margin-top:18px">Cash out</h3><form class="stack" id="coF"><label>Tokens<input name="tokens" type="number" min="1" max="${w.tokens}" required></label>
+				<label>Bank<input name="bank" required maxlength="60"></label><label>Account number<input name="account" required inputmode="numeric" maxlength="10" pattern="\\d{10}"></label>
+				<label>Account name<input name="accountName" required maxlength="80"></label><p class="err" id="coErr"></p><button>Request cash-out</button></form>`
+				: '<p class="notice">Buying tokens and cash-out will open soon. For now, games are for points.</p>'}
+			</div><div class="card"><h3>Payments</h3><div class="list">${w.purchases.map((p) => `<div class="item"><span>${p.kind === 'membership' ? 'Membership' : p.tokens + ' tokens'} · ${ngn(p.amount_ngn)}<br><small class="muted">Ref ${esc(p.ref_code)} · ${fmtDate(p.created_at)}</small></span><span class="${p.status === 'approved' ? 'good' : p.status === 'rejected' ? 'bad' : 'muted'}">${p.status === 'pending' ? 'waiting for the bank transfer' : p.status}</span></div>`).join('') || '<p class="muted">None yet.</p>'}</div>
+			<h3 style="margin-top:14px">Cash-outs</h3><div class="list">${w.cashouts.map((c) => `<div class="item"><span>${c.tokens} tokens · ${ngn(c.amount_ngn)}<br><small class="muted">${fmtDate(c.created_at)}${c.note ? ' · ' + esc(c.note) : ''}</small></span><span class="${c.status === 'paid' ? 'good' : c.status === 'rejected' ? 'bad' : 'muted'}">${c.status}</span></div>`).join('') || '<p class="muted">None yet.</p>'}</div>
+			<h3 style="margin-top:14px">History</h3><div class="list">${w.history.map((h) => `<div class="item"><span>${esc(kinds[h.kind] || h.kind)}<br><small class="muted">${esc(h.note)} · ${fmtDate(h.created_at)}</small></span><b class="${h.delta > 0 ? 'good' : 'bad'}">${h.delta > 0 ? '+' : ''}${h.delta}</b></div>`).join('')}</div></div></div>`;
+		const payBox = (r) => `<div class="notice" style="margin-top:10px">Transfer <b>${ngn(r.amount)}</b> and write this reference on the transfer: <b>${esc(r.ref)}</b><br>${esc(r.bank || 'The club will send you the bank details.').replace(/\n/g, '<br>')}<br><small>Your tokens are added as soon as the club confirms the payment.</small></div>`;
+		const bf = document.getElementById('buyF');
+		if (bf) bf.addEventListener('submit', async (e) => { e.preventDefault(); try { const r = await post('buy', { tokens: +e.target.tokens.value }); document.getElementById('buyOut').innerHTML = payBox(r); } catch (er) { toast(er.message); } });
+		const cf = document.getElementById('coF');
+		if (cf) cf.addEventListener('submit', async (e) => { e.preventDefault(); try { await post('cashout', Object.fromEntries(new FormData(e.target))); toast('Cash-out requested ✔'); walletView(); } catch (er) { document.getElementById('coErr').textContent = er.message; } });
+		const pm = document.getElementById('payMem');
+		if (pm) pm.onclick = async () => { try { const r = await post('pay_membership'); pm.insertAdjacentHTML('afterend', payBox(r)); pm.remove(); } catch (er) { toast(er.message); } };
+	}
+
+	/* ---------- profile, umpire ---------- */
+	async function profileView() {
+		const h = await get('history');
+		view.innerHTML = `<div class="grid2"><div class="card"><h2>${esc(me.name)}</h2><p class="muted" style="margin-top:0">${me.points} points · ${me.wins} wins · ${me.losses} losses · ${me.draws} draws</p>
+			<form class="stack" id="pF"><label>Email<input value="${esc(me.email)}" disabled></label><label>WhatsApp number<input name="phone" value="${esc(me.phone)}"></label><label>City<input name="city" value="${esc(me.city)}"></label>
+			<details><summary>Change password</summary><div class="stack" style="margin-top:8px"><label>Current password<input name="password" type="password" autocomplete="current-password"></label><label>New password<input name="newPassword" type="password" minlength="8" autocomplete="new-password"></label></div></details>
+			<p class="err" id="pErr"></p><div class="row"><button class="primary">Save</button><button type="button" id="logout">Log out</button></div></form></div>
+			<div class="card"><h3>Your recent games</h3><div class="list">${h.games.map((g) => `<a class="item" style="text-decoration:none;color:inherit" href="#watch=${g.id}"><span>vs ${esc(g.opponent)}<br><small class="muted">${fmtDate(g.at)}${g.stake ? ' · ' + g.stake + ' tokens' : ''}</small></span><b class="${g.outcome === 'win' ? 'good' : g.outcome === 'loss' ? 'bad' : ''}">${g.outcome}</b></a>`).join('') || '<p class="muted">No games yet.</p>'}</div></div></div>`;
+		document.getElementById('pF').addEventListener('submit', async (e) => { e.preventDefault(); try { await post('profile', Object.fromEntries(new FormData(e.target))); toast('Saved ✔'); await refreshMe(); } catch (er) { document.getElementById('pErr').textContent = er.message; } });
+		document.getElementById('logout').onclick = async () => { await post('logout'); me = null; location.hash = '#login'; drawNav(); };
+	}
+	async function umpireView() {
+		const r = await get('my_umpire');
+		view.innerHTML = `<div class="card"><h2>⚖️ Your umpire matches</h2><p class="muted" style="margin-top:0">Watch the game live. When it ends, confirm the result so the winner goes through.</p><div class="list">${r.matches.map((m) => `<div class="item"><div class="who"><b>${esc(m.p1?.name)} vs ${esc(m.p2?.name)}</b><small>${esc(m.tournament)} · round ${m.round} · ${m.status === 'awaiting' ? 'game over, waiting for your confirmation' : 'playing'}</small></div>
+			<div class="row">${m.game ? `<a href="#watch=${m.game}">Watch</a>` : ''}${m.status === 'awaiting' ? `<button class="small primary" data-ok="${m.id}">Confirm: ${esc((m.winner === m.p1?.id ? m.p1 : m.p2)?.name)} wins</button>` : ''}</div></div>`).join('') || '<p class="muted">No matches assigned to you right now.</p>'}</div></div>`;
+		view.onclick = async (e) => { const b = e.target.closest('[data-ok]'); if (!b) return; try { await post('t_confirm', { match: +b.dataset.ok }); toast('Result confirmed ✔'); umpireView(); } catch (er) { toast(er.message); } };
+		timer = setTimeout(umpireView, 10000);
+	}
+
+	/* ---------- start ---------- */
+	(async () => {
+		const qs = new URLSearchParams(location.search);
+		try {
+			if (qs.get('preview')) { await post('preview', { code: qs.get('preview') }).catch(() => {}); history.replaceState(null, '', location.pathname + location.hash); }
+			if (qs.get('src')) { try { localStorage.setItem('ndc-src', qs.get('src')); } catch (e) { /* ignore */ } }
+			await refreshMe();
+		} catch (e) { view.innerHTML = `<div class="card"><p class="bad">${esc(e.message)}</p><button onclick="location.reload()">Try again</button></div>`; return; }
+		if (!location.hash) location.hash = me ? '#lobby' : '#signup'; else route();
+	})();
+})();

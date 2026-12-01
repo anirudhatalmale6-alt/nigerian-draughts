@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stream — Naija Draft Club</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="src/club.css?v=1">
+<style>
+/* Stream mode: add this page to OBS / TikTok LIVE Studio as a browser source.
+   ?id=GAME  &layout=wide (16:9, default) or tall (9:16)  &banner=Your text */
+html, body { height: 100%; overflow: hidden; }
+body { display: grid; place-items: center; background: radial-gradient(circle at 30% 20%, #1c4d35, #0b1f15 70%); }
+.stage { display: grid; gap: 2vmin; padding: 2vmin; width: 100vw; height: 100vh; }
+.wide .stage { grid-template-columns: auto 1fr; align-items: center; }
+.tall .stage { grid-auto-rows: auto; justify-items: center; align-content: center; }
+.wide .board { width: 92vh; } .tall .board { width: 94vw; }
+.info { display: grid; gap: 2.4vmin; }
+.logo { display: flex; align-items: center; gap: 1.6vmin; font-size: 4vmin; font-weight: 800; } .logo img { width: 8vmin; height: 8vmin; border-radius: 1.6vmin; } .logo span { color: var(--accent); }
+.p { display: flex; align-items: center; justify-content: space-between; gap: 2vmin; background: rgba(0,0,0,.35); border-radius: 2vmin; padding: 1.6vmin 2.4vmin; font-size: 3.4vmin; font-weight: 800; }
+.p .clock { font-size: 3.6vmin; } .p small { color: var(--muted); font-weight: 600; font-size: 2.4vmin; display: block; }
+.p.turn { box-shadow: 0 0 0 .5vmin var(--accent); }
+.st { font-size: 3vmin; font-weight: 800; text-align: center; color: var(--accent); min-height: 4vmin; }
+.banner { background: var(--accent); color: #1d1405; font-weight: 800; font-size: 3vmin; border-radius: 2vmin; padding: 1.4vmin 2.4vmin; text-align: center; }
+.tall .p { width: 94vw; }
+.seed.king::after { font-size: 4.4vmin; }
+</style>
+</head>
+<body class="wide">
+<div class="stage">
+	<div id="board" class="board"></div>
+	<div class="info">
+		<div class="logo"><img src="assets/logo.svg" alt=""><div>Naija <span>Draft Club</span></div></div>
+		<div class="p" id="pb"></div>
+		<div class="st" id="st"></div>
+		<div class="p" id="pw"></div>
+		<div class="banner" id="banner">Play live at naijadraftclub.com</div>
+	</div>
+</div>
+<script src="src/engine.js?v=4"></script>
+<script src="src/board-view.js?v=1"></script>
+<script>
+(function () {
+	const qs = new URLSearchParams(location.search);
+	const id = +qs.get('id');
+	if (qs.get('layout') === 'tall') {
+		document.body.className = 'tall';
+		const st = document.querySelector('.stage');
+		// Tall layout: logo, top player, board, bottom player, status, banner.
+		const parts = ['.logo', '#pb', '#board', '#pw', '#st', '#banner'].map((sel) => document.querySelector(sel));
+		st.innerHTML = '';
+		parts.forEach((el) => st.appendChild(el));
+	}
+	if (qs.get('banner')) document.getElementById('banner').textContent = qs.get('banner');
+	const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+	const fmt = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+	const bv = window.BoardView(document.getElementById('board'), {});
+	let g = null, ply = -1, base = null;
+	function bars() {
+		if (!g || !base) return;
+		const run = g.status === 'active' && !bv.busy ? bv.state.turn : null;
+		for (const c of ['w', 'b']) {
+			const p = c === 'w' ? g.white : g.black;
+			let ms = base.clock[c]; if (run === c && c === base.turn) ms -= Date.now() - base.at;
+			const el = document.getElementById('p' + c);
+			el.className = 'p' + (run === c ? ' turn' : '');
+			el.innerHTML = `<span><span class="seed-ico ${c}" style="display:inline-block;width:3vmin;height:3vmin;border-radius:50%;margin-right:1.2vmin;vertical-align:middle"></span>${esc(p ? p.name : '?')}<small>${p ? esc(p.city || '') + ' · ' + p.points + ' pts' : ''}</small></span><span class="clock ${run === c ? 'run' : ''}">${fmt(ms)}</span>`;
+		}
+		document.getElementById('st').textContent = g.status === 'active' ? (g.stake ? `Stake: ${g.stake} tokens each` : '') : g.result === 'draw' ? 'Draw!' : `${(g.result === 'w' ? g.white : g.black).name} wins! 🏆`;
+	}
+	async function tick() {
+		try {
+			const r = await (await fetch(`api/club.php?a=game&id=${id}&since=${ply}`)).json();
+			if (!g) { bv.set(r.state, { lastMove: r.last || null, myColor: null }); ply = r.ply; }
+			else if (r.moves && r.moves.length && r.ply === ply + r.moves.length && !bv.busy) {
+				const q = r.moves.slice(); ply = r.ply;
+				const next = () => { const m = q.shift(); if (m) bv.animate(m.move, next); };
+				next();
+			} else if (r.ply !== ply && !bv.busy) { bv.set(r.state, { myColor: null }); ply = r.ply; }
+			g = r; base = { clock: r.clock, turn: r.state.turn, at: Date.now() };
+		} catch (e) { /* keep trying */ }
+		setTimeout(tick, g && g.status !== 'active' ? 10000 : 1000);
+	}
+	setInterval(bars, 250);
+	if (id) tick(); else document.getElementById('st').textContent = 'Open this page from a live game (Stream mode button).';
+})();
+</script>
+</body>
+</html>

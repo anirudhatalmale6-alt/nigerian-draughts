@@ -132,8 +132,8 @@ function ndc_act_track(array $in): void {
 	ndc_record_hit('track');
 	$db = ndc_club_db();
 	$day = gmdate('Y-m-d');
-	$ins = $db->prepare('INSERT INTO cpu_stats (day, level) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM cpu_stats WHERE day = ? AND level = ?)');
-	$ins->execute([$day, $level, $day, $level]);
+	// First count of the day for this level creates the row (a second, simultaneous insert just fails on the key).
+	try { $db->prepare('INSERT INTO cpu_stats (day, level) VALUES (?, ?)')->execute([$day, $level]); } catch (PDOException $e) { /* row exists */ }
 	$extra = $col === 'started' ? '' : ', finished = finished + 1';
 	$db->prepare("UPDATE cpu_stats SET $col = $col + 1$extra WHERE day = ? AND level = ?")->execute([$day, $level]);
 	ndc_json(200, ['ok' => true]);
@@ -147,7 +147,7 @@ function ndc_act_visit(array $in): void {
 	ndc_record_hit('visit');
 	$db = ndc_club_db();
 	$day = gmdate('Y-m-d');
-	$db->prepare('INSERT INTO visits (day, src) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM visits WHERE day = ? AND src = ?)')->execute([$day, $src, $day, $src]);
+	try { $db->prepare('INSERT INTO visits (day, src) VALUES (?, ?)')->execute([$day, $src]); } catch (PDOException $e) { /* row exists */ }
 	$db->prepare('UPDATE visits SET n = n + 1 WHERE day = ? AND src = ?')->execute([$day, $src]);
 	ndc_json(200, ['ok' => true]);
 }
