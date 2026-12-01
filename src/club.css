@@ -110,3 +110,7 @@ th { color: var(--muted); font-weight: 700; }
 .flags { margin: 0; padding-left: 1.2rem; display: grid; gap: .35rem; }
 .ov .stats { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .err:empty { margin: 0; }
+
+/* footer with the YouTube channel */
+.club-foot { color: var(--muted); font-size: .8rem; text-align: center; padding: 8px 16px 24px; } .club-foot a { color: var(--accent); }
+.yt { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; font-weight: 700; } .yt svg { flex: none; }
