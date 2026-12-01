@@ -79,7 +79,7 @@ function ndc_act_t_join(array $in): void {
 	if ($fee > 0) {
 		if (ndc_setting('money_enabled') !== '1') { $db->rollBack(); ndc_json(422, ['error' => 'Token entries are not switched on yet.']); }
 		if (ndc_balance((int) $u['id']) < $fee) { $db->rollBack(); ndc_json(422, ['error' => "You need $fee tokens to enter."]); }
-		ndc_ledger((int) $u['id'], -$fee, 'entry', "t:{$t['id']}", 'Entry: ' . $t['name']);
+		ndc_take((int) $u['id'], $fee, 'entry', "t:{$t['id']}:u{$u['id']}", 'Entry: ' . $t['name']);
 		ndc_ledger(0, $fee, 'entry', "t:{$t['id']}", 'Entry from ' . $u['name']);
 	}
 	$db->prepare('INSERT INTO t_players (tournament_id, user_id, created_at) VALUES (?, ?, ?)')->execute([$t['id'], $u['id'], time()]);
@@ -95,7 +95,8 @@ function ndc_act_t_leave(array $in): void {
 	$del = $db->prepare('DELETE FROM t_players WHERE tournament_id = ? AND user_id = ?');
 	$del->execute([$t['id'], $u['id']]);
 	if ($del->rowCount() && (int) $t['entry_tokens'] > 0) {
-		ndc_ledger((int) $u['id'], (int) $t['entry_tokens'], 'entry_back', "t:{$t['id']}", 'Entry refunded: ' . $t['name']);
+		$held = ndc_held("t:{$t['id']}:u{$u['id']}", 'entry')[(int) $u['id']] ?? [0, (int) $t['entry_tokens']];
+		ndc_give((int) $u['id'], (int) $t['entry_tokens'], $held[0], 'entry_back', "t:{$t['id']}:u{$u['id']}", 'Entry refunded: ' . $t['name']);
 		ndc_ledger(0, -(int) $t['entry_tokens'], 'entry_back', "t:{$t['id']}", 'Entry refunded to ' . $u['name']);
 	}
 	ndc_json(200, ['ok' => true]);

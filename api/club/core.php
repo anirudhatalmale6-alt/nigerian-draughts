@@ -6,7 +6,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../lib.php';
 require_once __DIR__ . '/../schema.php';
 
-const NDC_SCHEMA = '1';
+const NDC_SCHEMA = '2';
 
 const NDC_DEFAULT_SETTINGS = [
 	'club_open' => '0',            // 0 = private test (only admins and people with the preview code)
@@ -138,24 +138,49 @@ function ndc_balance(int $userId): int {
 	return (int) $q->fetchColumn();
 }
 
-/**
- * Tokens a member may refund. The free welcome tokens can't be refunded: they are used first in games,
- * so free tokens still unused are held back. Tokens won or bought are refundable.
- */
-function ndc_refundable(int $userId): int {
-	$q = ndc_club_db()->prepare("SELECT kind, COALESCE(SUM(delta), 0) AS n FROM ledger WHERE user_id = ? GROUP BY kind");
+/** Free (bonus) tokens a member holds: welcome tokens and everything won with them. */
+function ndc_bonus_balance(int $userId): int {
+	$q = ndc_club_db()->prepare('SELECT COALESCE(SUM(delta), 0) FROM ledger WHERE user_id = ? AND bonus = 1');
 	$q->execute([$userId]);
-	$by = [];
-	foreach ($q->fetchAll() as $r) $by[$r['kind']] = (int) $r['n'];
-	$balance = array_sum($by);
-	$spent = -(($by['stake'] ?? 0) + ($by['entry'] ?? 0)) - (($by['stake_back'] ?? 0) + ($by['entry_back'] ?? 0));
-	$freeLeft = max(0, min($balance, ($by['starter'] ?? 0) - $spent));
-	return max(0, $balance - $freeLeft);
+	return max(0, (int) $q->fetchColumn());
 }
 
-function ndc_ledger(int $userId, int $delta, string $kind, string $ref = '', string $note = ''): void {
-	ndc_club_db()->prepare('INSERT INTO ledger (user_id, delta, kind, ref, note, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-		->execute([$userId, $delta, $kind, $ref, mb_substr($note, 0, 255), time()]);
+/**
+ * Tokens a member may refund: only bought tokens and what they won with bought tokens. Free tokens keep
+ * their "free" mark when they change hands in a game, so losing them on purpose to a friend gains nothing.
+ */
+function ndc_refundable(int $userId): int {
+	return max(0, ndc_balance($userId) - ndc_bonus_balance($userId));
+}
+
+/** Takes tokens for a stake or an entry: free tokens are used first. Returns [free part, bought part]. */
+function ndc_take(int $userId, int $amount, string $kind, string $ref, string $note): array {
+	$free = min($amount, ndc_bonus_balance($userId));
+	$paid = $amount - $free;
+	if ($free > 0) ndc_ledger($userId, -$free, $kind, $ref, $note, 1);
+	if ($paid > 0) ndc_ledger($userId, -$paid, $kind, $ref, $note, 0);
+	return [$free, $paid];
+}
+
+/** Gives tokens with the given free part (the rest are refundable). */
+function ndc_give(int $userId, int $amount, int $free, string $kind, string $ref, string $note): void {
+	$free = max(0, min($amount, $free));
+	if ($free > 0) ndc_ledger($userId, $free, $kind, $ref, $note, 1);
+	if ($amount - $free > 0) ndc_ledger($userId, $amount - $free, $kind, $ref, $note, 0);
+}
+
+/** What each player put in for a game or tournament: [userId => [free, bought]]. */
+function ndc_held(string $ref, string $kind): array {
+	$q = ndc_club_db()->prepare('SELECT user_id, bonus, -SUM(delta) AS n FROM ledger WHERE ref = ? AND kind = ? AND user_id <> 0 GROUP BY user_id, bonus');
+	$q->execute([$ref, $kind]);
+	$out = [];
+	foreach ($q->fetchAll() as $r) { $out[(int) $r['user_id']] = $out[(int) $r['user_id']] ?? [0, 0]; $out[(int) $r['user_id']][(int) $r['bonus'] ? 0 : 1] += (int) $r['n']; }
+	return $out;
+}
+
+function ndc_ledger(int $userId, int $delta, string $kind, string $ref = '', string $note = '', int $bonus = 0): void {
+	ndc_club_db()->prepare('INSERT INTO ledger (user_id, delta, bonus, kind, ref, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+		->execute([$userId, $delta, $bonus, $kind, $ref, mb_substr($note, 0, 255), time()]);
 }
 
 function ndc_member_active(array $u): bool {

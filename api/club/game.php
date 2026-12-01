@@ -111,8 +111,8 @@ function ndc_create_game(int $white, int $black, int $clockSec, int $stake, stri
 		->execute([$white, $black, json_encode(ndc_new_game()), $ms, $ms, ndc_now_ms(), $stake, $room, $matchId, time()]);
 	$gid = (int) $db->lastInsertId();
 	if ($stake > 0) {
-		ndc_ledger($white, -$stake, 'stake', "game:$gid", 'Stake held for game #' . $gid);
-		ndc_ledger($black, -$stake, 'stake', "game:$gid", 'Stake held for game #' . $gid);
+		ndc_take($white, $stake, 'stake', "game:$gid", 'Stake held for game #' . $gid);
+		ndc_take($black, $stake, 'stake', "game:$gid", 'Stake held for game #' . $gid);
 	}
 	return $gid;
 }
@@ -156,14 +156,20 @@ function ndc_finish_game(array $g, string $result, string $reason): void {
 	$upd = $db->prepare('UPDATE users SET points = points + ?, wins = wins + ?, losses = losses + ?, draws = draws + ? WHERE id = ?');
 	if ($result === 'draw') {
 		$upd->execute([$pd, 0, 0, 1, $w]); $upd->execute([$pd, 0, 0, 1, $b]);
-		if ($stake > 0) { ndc_ledger($w, $stake, 'stake_back', "game:$gid", 'Draw: stake returned'); ndc_ledger($b, $stake, 'stake_back', "game:$gid", 'Draw: stake returned'); }
+		if ($stake > 0) {
+			// Each player gets back exactly what they put in (free tokens stay free).
+			foreach (ndc_held("game:$gid", 'stake') as $uid => [$free, $paid]) ndc_give($uid, $free + $paid, $free, 'stake_back', "game:$gid", 'Draw: stake returned');
+		}
 	} else {
 		$winner = $result === 'w' ? $w : $b; $loser = $result === 'w' ? $b : $w;
 		$upd->execute([$pw, 1, 0, 0, $winner]); $upd->execute([$pl, 0, 1, 0, $loser]);
 		if ($stake > 0) {
 			$pot = 2 * $stake;
 			$club = (int) round($pot * (int) ndc_setting('rake_pct') / 100);
-			ndc_ledger($winner, $pot - $club, 'win', "game:$gid", "Won game #$gid");
+			// Winnings keep the same share of free tokens as the pot, so free tokens never become refundable by losing on purpose.
+			$freePot = array_sum(array_map(fn($x) => $x[0], ndc_held("game:$gid", 'stake')));
+			$won = $pot - $club;
+			ndc_give($winner, $won, (int) ceil($won * $freePot / $pot), 'win', "game:$gid", "Won game #$gid");
 			ndc_ledger(0, $club, 'club_fee', "game:$gid", "Club fee, game #$gid");
 		}
 	}

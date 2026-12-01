@@ -20,7 +20,8 @@ function ndc_migrate(PDO $pdo): void {
 		'sessions' => "id $id, user_id $big NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, expires $big NOT NULL, created_at $big NOT NULL",
 		'resets' => "id $id, user_id $big NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, expires $big NOT NULL, used INT NOT NULL DEFAULT 0",
 		// Every token movement is one row; a balance is the sum. User 0 is the club itself (its 15% and holdings).
-		'ledger' => "id $id, user_id $big NOT NULL, delta INT NOT NULL, kind VARCHAR(20) NOT NULL, ref VARCHAR(64) NOT NULL DEFAULT '',
+		// bonus = 1: free (welcome) tokens and anything won with them. They play like normal tokens but can't be refunded.
+		'ledger' => "id $id, user_id $big NOT NULL, delta INT NOT NULL, bonus INT NOT NULL DEFAULT 0, kind VARCHAR(20) NOT NULL, ref VARCHAR(64) NOT NULL DEFAULT '',
 			note VARCHAR(255) NOT NULL DEFAULT '', created_at $big NOT NULL",
 		'purchases' => "id $id, user_id $big NOT NULL, kind VARCHAR(12) NOT NULL DEFAULT 'tokens', tokens INT NOT NULL DEFAULT 0,
 			amount_ngn INT NOT NULL, ref_code VARCHAR(20) NOT NULL, status VARCHAR(10) NOT NULL DEFAULT 'pending', note VARCHAR(255) NOT NULL DEFAULT '',
@@ -58,6 +59,8 @@ function ndc_migrate(PDO $pdo): void {
 	foreach ($tables as $name => $cols) {
 		$pdo->exec("CREATE TABLE IF NOT EXISTS $name ($cols)$opts");
 	}
+	// Version 2: databases created before the bonus flag get the column.
+	try { $pdo->exec('ALTER TABLE ledger ADD COLUMN bonus INT NOT NULL DEFAULT 0'); } catch (PDOException $e) { /* already there */ }
 	$idx = [
 		'ledger_user' => 'ledger (user_id)', 'sessions_user' => 'sessions (user_id)', 'moves_game' => 'moves (game_id, ply)',
 		'events_game' => 'events (game_id, id)', 'games_status' => 'games (status)', 'users_seen' => 'users (last_seen)',

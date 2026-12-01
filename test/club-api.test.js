@@ -211,6 +211,19 @@ async function playGame(gid, players, opts = {}) {
 	r = await C.post('cashout', { tokens: 1, bank: 'GTBank', account: '0123456789', accountName: 'Chidi Test' });
 	ok(r.status === 422 && /free welcome tokens/.test(r.data.error), 'cash-out of free tokens refused');
 
+	// Collusion: C and D (only free tokens) stake 3 each, D loses on purpose; C's winnings stay free (not refundable).
+	r = await C.post('challenge', { stake: 3 });
+	const gCol = (await Dd.post('accept', { code: r.data.code })).data.game;
+	await Dd.post('resign', { id: gCol });
+	r = await C.get('wallet');
+	ok(r.data.tokens === 5 && r.data.refundable === 0, `winnings from free tokens stay free (${r.data.tokens} tokens, ${r.data.refundable} refundable)`);
+	r = await C.post('cashout', { tokens: 1, bank: 'GTBank', account: '0123456789', accountName: 'Chidi Test' });
+	ok(r.status === 422, 'colluders cannot refund free tokens they won');
+	// The free tokens still play: C can stake them again.
+	r = await C.post('challenge', { stake: 5 });
+	ok(r.status === 200, 'free tokens can still be staked');
+	await C.post('cancel_challenge', { code: r.data.code });
+
 	// Money switch off: no stakes, no sales.
 	await admin.post('admin_settings', { money_enabled: '0' });
 	ok((await A.post('challenge', { stake: 1 })).status === 422 && (await A.post('buy', { tokens: 1 })).status === 422, 'money switch off blocks stakes and sales');

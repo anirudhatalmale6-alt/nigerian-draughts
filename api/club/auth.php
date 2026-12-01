@@ -35,7 +35,7 @@ function ndc_act_signup(array $in): void {
 		->execute([$email, password_hash($pass, PASSWORD_DEFAULT), $name, $phone, $city, $role, $until, $src, $heard, time(), time()]);
 	$uid = (int) $db->lastInsertId();
 	$starter = (int) ndc_setting('starter_tokens');
-	if ($starter > 0) ndc_ledger($uid, $starter, 'starter', '', 'Welcome tokens');
+	if ($starter > 0) ndc_ledger($uid, $starter, 'starter', '', 'Free welcome tokens', 1);
 	$db->commit();
 	ndc_record_hit('signup');
 	ndc_start_session($uid);
