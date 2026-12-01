@@ -13,6 +13,21 @@ function ndc_room_ok(array $u, string $room): bool {
 	return $room === 'open' || ($room === 'executive' && (int) $u['points'] >= (int) ndc_setting('exec_points'));
 }
 
+/** Free live games (no stake, not a tournament) a member has left today, Nigerian time; null = unlimited. */
+function ndc_free_left(array $u): ?int {
+	$max = (int) ndc_setting('free_games_day');
+	if ($max <= 0 || $u['role'] === 'admin') return null;
+	$today = (new DateTime('today', new DateTimeZone('Africa/Lagos')))->getTimestamp();
+	$q = ndc_club_db()->prepare('SELECT COUNT(*) FROM games WHERE (white = ? OR black = ?) AND stake = 0 AND match_id = 0 AND created_at >= ?');
+	$q->execute([$u['id'], $u['id'], $today]);
+	return max(0, $max - (int) $q->fetchColumn());
+}
+
+function ndc_free_limit_msg(string $who = 'You have'): string {
+	$n = (int) ndc_setting('free_games_day');
+	return "$who played the $n free games for today." . (ndc_setting('money_enabled') === '1' ? ' Games for tokens are unlimited, or come back tomorrow for more free games.' : ' Come back tomorrow for more free games!');
+}
+
 function ndc_act_lobby(): void {
 	$u = ndc_require_user();
 	$db = ndc_club_db();
@@ -30,7 +45,8 @@ function ndc_act_lobby(): void {
 		'room' => $c['room'], 'clock' => (int) $c['clock_sec']], $ch->fetchAll());
 	$g = $db->prepare("SELECT id FROM games WHERE status = 'active' AND (white = ? OR black = ?) ORDER BY id DESC LIMIT 1");
 	$g->execute([$u['id'], $u['id']]);
-	ndc_json(200, ['players' => $players, 'challenges' => $challenges, 'myGame' => (int) ($g->fetchColumn() ?: 0), 'tokens' => ndc_balance((int) $u['id'])]);
+	ndc_json(200, ['players' => $players, 'challenges' => $challenges, 'myGame' => (int) ($g->fetchColumn() ?: 0), 'tokens' => ndc_balance((int) $u['id']),
+		'freeLeft' => ndc_free_left($u), 'freeDay' => (int) ndc_setting('free_games_day')]);
 }
 
 function ndc_act_challenge(array $in): void {
@@ -44,6 +60,7 @@ function ndc_act_challenge(array $in): void {
 	if ($stake > ndc_balance((int) $u['id'])) ndc_json(422, ['error' => 'You don\'t have enough tokens for this stake.']);
 	if (!ndc_room_ok($u, $room)) ndc_json(403, ['error' => 'The Executive room opens at ' . ndc_setting('exec_points') . ' points.']);
 	if ($to === (int) $u['id']) ndc_json(422, ['error' => 'You can\'t challenge yourself.']);
+	if ($stake === 0 && ndc_free_left($u) === 0) ndc_json(429, ['error' => ndc_free_limit_msg(), 'limit' => true]);
 	$db = ndc_club_db();
 	$n = $db->prepare("SELECT COUNT(*) FROM challenges WHERE from_user = ? AND status = 'open' AND created_at > ?");
 	$n->execute([$u['id'], time() - 1800]);
@@ -83,6 +100,18 @@ function ndc_act_accept(array $in): void {
 	if (!ndc_room_ok($u, $c['room'])) ndc_json(403, ['error' => 'The Executive room opens at ' . ndc_setting('exec_points') . ' points.']);
 	$stake = (int) $c['stake'];
 	$from = (int) $c['from_user'];
+	if ($stake === 0) {
+		if (ndc_free_left($u) === 0) ndc_json(429, ['error' => ndc_free_limit_msg(), 'limit' => true]);
+		$q = $db->prepare('SELECT * FROM users WHERE id = ?'); $q->execute([$from]);
+		$fu = $q->fetch();
+		if ($fu && ndc_free_left($fu) === 0) ndc_json(429, ['error' => ndc_free_limit_msg($fu['name'] . ' has') , 'limit' => true]);
+		// Safety cap: when the club is full, free games wait; games for tokens can always start.
+		$cap = (int) ndc_setting('max_live_games');
+		if ($cap > 0) ndc_expire_games(); // finished-by-clock games don't count
+		if ($cap > 0 && (int) $db->query("SELECT COUNT(*) FROM games WHERE status = 'active'")->fetchColumn() >= $cap) {
+			ndc_json(503, ['error' => 'The club is very busy right now. Please try again in a few minutes' . (ndc_setting('money_enabled') === '1' ? ', or play for tokens (always open).' : '.'), 'busy' => true]);
+		}
+	}
 	$db->beginTransaction();
 	// Claim the challenge first, so two people can never accept the same one.
 	$claim = $db->prepare("UPDATE challenges SET status = 'accepted' WHERE id = ? AND status = 'open'");

@@ -24,6 +24,8 @@ const NDC_DEFAULT_SETTINGS = [
 	'clock_sec' => '600',
 	'bank_details' => '',
 	'max_stake' => '50',
+	'free_games_day' => '5',       // free live games (no stake) per player per day; 0 = unlimited. Games for tokens are always unlimited.
+	'max_live_games' => '40',      // safety cap on live games at the same moment (free games wait when full; 0 = no cap)
 ];
 
 function ndc_club_db(): PDO {

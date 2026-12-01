@@ -47,6 +47,7 @@
 				<label>Token price (₦)<input name="token_ngn" type="number" value="${esc(s.token_ngn)}"></label><label>Club fee on stakes (%)<input name="rake_pct" type="number" value="${esc(s.rake_pct)}"></label>
 				<label>Cash-out service charge (%)<input name="cashout_fee_pct" type="number" value="${esc(s.cashout_fee_pct)}"></label>
 				<label>Starter tokens for new members<input name="starter_tokens" type="number" value="${esc(s.starter_tokens)}"></label><label>Highest stake (tokens)<input name="max_stake" type="number" value="${esc(s.max_stake)}"></label>
+				<label>Free games per player per day (0 = unlimited)<input name="free_games_day" type="number" value="${esc(s.free_games_day)}"></label><label>Most live games at the same time (0 = no limit)<input name="max_live_games" type="number" value="${esc(s.max_live_games)}"></label>
 				<label>Executive room from (points)<input name="exec_points" type="number" value="${esc(s.exec_points)}"></label><label>Clock per player (seconds)<input name="clock_sec" type="number" value="${esc(s.clock_sec)}"></label>
 				<label>Points for a win<input name="points_win" type="number" value="${esc(s.points_win)}"></label><label>Points for a draw<input name="points_draw" type="number" value="${esc(s.points_draw)}"></label>
 				<label>Points for a loss<input name="points_loss" type="number" value="${esc(s.points_loss)}"></label></div>

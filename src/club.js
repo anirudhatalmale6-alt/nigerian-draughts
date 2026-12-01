@@ -181,7 +181,7 @@
 					${cfg.money ? `<label>Stake <small>(tokens each; the winner gets ${100 - cfg.rake}% of both, the club keeps ${cfg.rake}%)</small><select id="stake">${[0, 1, 2, 5, 10, 20, 50].filter((n) => n <= cfg.maxStake).map((n) => `<option value="${n}">${n ? n + ' token' + (n > 1 ? 's' : '') : 'No stake (points only)'}</option>`).join('')}</select></label>` : '<p class="muted" style="margin:0">Games are for points. Every game counts for the leaderboard.</p>'}
 					<label>Room<select id="room"><option value="open">Open room</option><option value="executive">Executive room (${cfg.execPoints}+ points)</option></select></label>
 					<div class="row"><button class="primary" id="openCh">Post an open challenge</button><button id="linkCh">🔗 WhatsApp challenge link</button></div>
-					<p class="err" id="chErr"></p>
+					<p class="err" id="chErr"></p><p class="muted" id="freeLeft" style="margin:0"></p>
 				</div>
 				<h3 style="margin-top:16px">Online now</h3><div class="list" id="players"><p class="muted">Loading…</p></div>
 			</div>
@@ -208,6 +208,7 @@
 					if (location.hash === '#lobby' || location.hash === '') { location.hash = '#game=' + r.myGame; return; }
 				}
 				document.getElementById('resume').innerHTML = '';
+				document.getElementById('freeLeft').innerHTML = r.freeLeft === null || r.freeLeft === undefined ? '' : `Free games left today: <b class="${r.freeLeft ? 'good' : 'bad'}">${r.freeLeft} of ${r.freeDay}</b>${cfg.money ? ' · games for tokens are unlimited' : ''}`;
 				document.getElementById('players').innerHTML = r.players.length ? r.players.map((p) => `<div class="item"><div class="who"><b><span class="dot ${p.playing ? 'busy' : ''}"></span>${esc(p.name)}</b><small>${esc(p.city || '')} · ${p.points} pts · ${p.wins}W ${p.losses}L ${p.draws}D${p.playing ? ' · playing' : ''}</small></div>
 					${p.playing ? '' : `<button class="small" data-ch="${p.id}">Challenge</button>`}</div>`).join('') : '<p class="muted">No one else is online right now. Post an open challenge or send a WhatsApp challenge link to a friend.</p>';
 				document.getElementById('challenges').innerHTML = r.challenges.length ? r.challenges.map((c) => `<div class="item"><div class="who"><b>${c.mine ? 'Your challenge' : esc(c.from.name)}${c.toMe ? ' <span class="badge">to you</span>' : ''}</b>
@@ -368,7 +369,7 @@
 				status();
 				drawClocks();
 			} catch (e) { if (e.status === 404) { view.innerHTML = '<div class="card"><p>Game not found.</p><a href="#lobby">Lobby</a></div>'; return; } }
-			if (!ended) pollT = setTimeout(tick, document.hidden ? 4000 : 1000);
+			if (!ended) pollT = setTimeout(tick, document.hidden ? 5000 : 2000);
 		}
 		clockT = setInterval(drawClocks, 250);
 		gameCtl = { stop() { stopped = true; clearTimeout(pollT); clearInterval(clockT); } };

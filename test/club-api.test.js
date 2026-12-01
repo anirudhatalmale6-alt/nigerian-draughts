@@ -88,7 +88,7 @@ async function playGame(gid, players, opts = {}) {
 	ok(r.status === 403 || r.status === 409, 'second signup blocked');
 
 	// Open the club and switch on money.
-	r = await admin.post('admin_settings', { club_open: '1', money_enabled: '1', bank_details: 'Ehmar Bank 0123456789', rake_pct: '15' });
+	r = await admin.post('admin_settings', { club_open: '1', money_enabled: '1', bank_details: 'Ehmar Bank 0123456789', rake_pct: '15', free_games_day: '0' });
 	ok(r.data.settings.club_open === '1' && r.data.settings.money_enabled === '1', 'club opened, money on');
 	r = await signup(B, 'a@example.test', 'Bola');
 	ok(r.status === 409, 'duplicate email refused');
@@ -340,6 +340,59 @@ async function playGame(gid, players, opts = {}) {
 	r = await N0.post('challenge', { stake: 1 });
 	ok(r.status === 422, 'but cannot stake tokens they do not have');
 	await admin.post('admin_settings', { starter_tokens: '3' });
+
+	// Daily limit on free games (2 here), unlimited games for tokens, and the cap on live games at the same time.
+	await admin.post('admin_settings', { free_games_day: '2', money_enabled: '1', max_live_games: '0' });
+	// The sign-up limit (10 per address per hour) is tested elsewhere; reset it so these extra test players can join.
+	{ const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync(require('path').join(os.tmpdir(), 'ndc-test.sqlite')); db.exec("DELETE FROM hits WHERE action = 'signup'"); db.close(); }
+	const P1 = client('P1'), P2 = client('P2'), P3 = client('P3');
+	await signup(P1, 'p1@example.test', 'Tunde'); await signup(P2, 'p2@example.test', 'Femi'); await signup(P3, 'p3@example.test', 'Uche');
+	const ids = {};
+	for (const [c, n] of [[P1, 'p1'], [P2, 'p2'], [P3, 'p3']]) ids[n] = (await c.get('me')).data.user.id;
+	r = await P1.get('lobby');
+	ok(r.data.freeLeft === 2 && r.data.freeDay === 2, 'lobby shows free games left (2 of 2)');
+	for (let i = 0; i < 2; i++) {
+		r = await P1.post('challenge', { stake: 0 });
+		const gid = (await P2.post('accept', { code: r.data.code })).data.game;
+		ok(gid > 0, `free game ${i + 1} of 2 starts`);
+		await P2.post('resign', { id: gid });
+	}
+	r = await P1.get('lobby');
+	ok(r.data.freeLeft === 0, 'no free games left after 2');
+	r = await P1.post('challenge', { stake: 0 });
+	ok(r.status === 429 && r.data.limit && /free games for today/.test(r.data.error) && /unlimited/.test(r.data.error), 'third free challenge refused, tokens suggested');
+	r = await P3.post('challenge', { stake: 0 });
+	const c3 = r.data.code;
+	r = await P2.post('accept', { code: c3 });
+	ok(r.status === 429, 'a player out of free games cannot accept a free game either');
+	r = await P1.post('accept', { code: c3 });
+	ok(r.status === 429, '...even someone else\'s challenge');
+	await P3.post('cancel_challenge', { code: c3 });
+	await admin.post('admin_member', { id: ids.p1, tokens: 5, reason: 'test' });
+	await admin.post('admin_member', { id: ids.p2, tokens: 5, reason: 'test' });
+	r = await P1.post('challenge', { stake: 1 });
+	r = await P2.post('accept', { code: r.data.code });
+	ok(r.status === 200 && r.data.game > 0, 'games for tokens stay unlimited');
+	const gTok = r.data.game;
+	r = await admin.get('lobby');
+	ok(r.data.freeLeft === null, 'admins are not limited (for testing)');
+	// Cap: 1 live game at a time. P1/P2 are playing; a free game between P3 and the admin must wait, a token game can start.
+	await admin.post('admin_settings', { max_live_games: '1', free_games_day: '0' });
+	r = await P3.post('challenge', { stake: 0 });
+	r = await admin.post('accept', { code: r.data.code });
+	ok(r.status === 503 && r.data.busy, 'free game waits when the club is full');
+	await admin.post('admin_member', { id: ids.p3, tokens: 2, reason: 'test' });
+	await admin.post('admin_member', { id: (await admin.get('me')).data.user.id, tokens: 2, reason: 'test' });
+	r = await P3.post('challenge', { stake: 1 });
+	r = await admin.post('accept', { code: r.data.code });
+	ok(r.status === 200, 'token game starts even when the club is full');
+	await admin.post('resign', { id: r.data.game });
+	await P2.post('resign', { id: gTok });
+	r = await P3.post('challenge', { stake: 0 });
+	r = await admin.post('accept', { code: r.data.code });
+	ok(r.status === 200, 'free games start again once there is room');
+	await admin.post('resign', { id: r.data.game });
+	await admin.post('admin_settings', { max_live_games: '40', free_games_day: '5' });
 
 	const lb = (await anon.get('leaderboard')).data.players;
 	ok(lb.length >= 4 && lb[0].points >= lb[lb.length - 1].points, 'leaderboard ordered by points');
