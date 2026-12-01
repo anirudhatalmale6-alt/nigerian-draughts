@@ -209,7 +209,7 @@ async function playGame(gid, players, opts = {}) {
 	r = await C.get('wallet');
 	ok(r.data.tokens === 3 && r.data.refundable === 0, 'free tokens are not refundable');
 	r = await C.post('cashout', { tokens: 1, bank: 'GTBank', account: '0123456789', accountName: 'Chidi Test' });
-	ok(r.status === 422 && /free welcome tokens/.test(r.data.error), 'cash-out of free tokens refused');
+	ok(r.status === 422 && /Free welcome tokens/.test(r.data.error), 'cash-out of free tokens refused');
 
 	// Collusion: C and D (only free tokens) stake 3 each, D loses on purpose; C's winnings stay free (not refundable).
 	r = await C.post('challenge', { stake: 3 });
