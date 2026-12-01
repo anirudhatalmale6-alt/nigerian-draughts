@@ -98,15 +98,15 @@
 				<td><div class="row"><button class="small" data-rev="${c.id}">Check player</button>${c.status === 'pending' ? `<button class="small primary" data-c="${c.id}" data-d="paid">Paid</button><button class="small danger" data-c="${c.id}" data-d="reject">Reject</button>` : ''}</div></td></tr>`).join('') || '<tr><td colspan="7" class="muted">None.</td></tr>'}</table></div></div>
 			<div class="card"><h2>Tournament prizes</h2><p class="muted" style="margin-top:0">Tax withheld from each prize. Download the report for your accountant: <a href="api/club.php?a=tax_report&month=${new Date().toISOString().slice(0, 7)}">this month (CSV)</a>.</p><div class="table-wrap"><table>
 			<tr><th>Tournament</th><th>Place</th><th>Winner</th><th>Prize</th><th>State tax</th><th>Federal tax</th><th>To pay</th><th></th></tr>
-			${r.prizes.map((p) => `<tr><td>${esc(p.tournament)}</td><td>${p.place}</td><td>${esc(p.name)}<br><small class="muted">${esc(p.email)}</small></td><td>${ngn(p.gross)}</td><td>${ngn(p.tax_state)}</td><td>${ngn(p.tax_federal)}</td><td><b>${ngn(p.net)}</b></td>
-				<td>${+p.paid ? '<span class="good">paid</span>' : `<button class="small primary" data-prize="${p.id}">Mark paid</button>`}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">None yet.</td></tr>'}</table></div></div>`;
+			${r.prizes.map((p) => `<tr><td>${esc(p.tournament)}</td><td>${p.place}</td><td>${esc(p.name)}<br><small class="muted">${esc(p.email)}${p.phone ? ' · ' + esc(p.phone) : ''}${p.city ? ' · ' + esc(p.city) : ''}</small></td><td>${p.item ? '🎁 <b>' + esc(p.item) + '</b>' + (+p.gross ? '<br>' : '') : ''}${+p.gross || !p.item ? ngn(p.gross) : ''}</td><td>${ngn(p.tax_state)}</td><td>${ngn(p.tax_federal)}</td><td><b>${ngn(p.net)}</b></td>
+				<td>${+p.paid ? '<span class="good">' + (p.item && !+p.gross ? 'given' : 'paid') + '</span>' : `<button class="small primary" data-prize="${p.id}">${p.item && !+p.gross ? 'Mark given' : 'Mark paid'}</button>`}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">None yet.</td></tr>'}</table></div></div>`;
 		view.onclick = async (e) => {
 			const b = e.target.closest('button'); if (!b) return;
 			if (b.dataset.rev) { review({ cashout: b.dataset.rev }); return; }
 			try {
 				if (b.dataset.p) { const note = b.dataset.d === 'reject' ? prompt('Reason (sent to the member):') ?? '' : ''; await post('admin_purchase', { id: +b.dataset.p, decision: b.dataset.d, note }); }
 				if (b.dataset.c) { const note = b.dataset.d === 'reject' ? prompt('Reason (sent to the member):') ?? '' : ''; await post('admin_cashout', { id: +b.dataset.c, decision: b.dataset.d, note }); }
-				if (b.dataset.prize) { await post('t_paid', { payout: +b.dataset.prize, note: prompt('Payment note (e.g. bank transfer ref):') ?? '' }); }
+				if (b.dataset.prize) { await post('t_paid', { payout: +b.dataset.prize, note: prompt('Note (e.g. bank transfer ref, or how the gift was delivered):') ?? '' }); }
 				toast('Done ✔'); payments();
 			} catch (er) { toast(er.message); }
 		};
@@ -149,6 +149,9 @@
 		const umps = mem.members.filter((m) => m.role === 'umpire' || m.role === 'admin');
 		view.innerHTML = `<div class="grid2"><div class="card"><h2>New tournament</h2><form class="stack" id="tF">
 				<label>Name<input name="name" required placeholder="e.g. Christmas Cup 2026"></label><label>Date and time<input name="startsAt" placeholder="e.g. 20 Dec 2026, 4pm"></label>
+				<p class="muted" style="margin:0">Prizes: a gift (e.g. "Brand new laptop"), an amount in Naira, or both.</p>
+				<div class="grid2"><label>1st prize gift<input name="prize1Item" maxlength="80" placeholder="e.g. Brand new laptop"></label><label>2nd prize gift<input name="prize2Item" maxlength="80" placeholder="e.g. Brand new tablet"></label>
+				<label>3rd prize gift<input name="prize3Item" maxlength="80" placeholder="e.g. Android phone"></label><span></span></div>
 				<div class="grid2"><label>1st prize (₦)<input name="prize1" type="number" min="0" value="0"></label><label>2nd prize (₦)<input name="prize2" type="number" min="0" value="0"></label>
 				<label>3rd prize (₦)<input name="prize3" type="number" min="0" value="0"></label><label>Max players<input name="maxPlayers" type="number" min="2" max="256" value="32"></label>
 				<label>State tax on prizes (%)<input name="taxState" type="number" min="0" max="100" step="0.1" value="0"></label><label>Federal tax on prizes (%)<input name="taxFederal" type="number" min="0" max="100" step="0.1" value="0"></label>

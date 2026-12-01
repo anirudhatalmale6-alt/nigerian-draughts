@@ -13,7 +13,7 @@ function ndc_tournament(int $id): ?array {
 
 function ndc_t_public(array $t): array {
 	return ['id' => (int) $t['id'], 'name' => $t['name'], 'startsAt' => $t['starts_at'], 'status' => $t['status'], 'round' => (int) $t['round'],
-		'prizes' => [(int) $t['prize_1'], (int) $t['prize_2'], (int) $t['prize_3']], 'entryTokens' => (int) $t['entry_tokens'],
+		'prizes' => [(int) $t['prize_1'], (int) $t['prize_2'], (int) $t['prize_3']], 'items' => [$t['prize_1_item'], $t['prize_2_item'], $t['prize_3_item']], 'entryTokens' => (int) $t['entry_tokens'],
 		'maxPlayers' => (int) $t['max_players'], 'room' => $t['room'], 'taxState' => (float) $t['tax_state'], 'taxFederal' => (float) $t['tax_federal']];
 }
 
@@ -46,11 +46,11 @@ function ndc_act_tournament(array $in): void {
 	$ids = $pids;
 	foreach ($matches as $x) { $ids[] = $x['p1']; $ids[] = $x['p2']; $ids[] = $x['umpire_id']; }
 	$names = ndc_names($ids);
-	$w = $db->prepare('SELECT user_id, place, gross, tax_state, tax_federal, net, paid FROM t_payouts WHERE tournament_id = ? ORDER BY place');
+	$w = $db->prepare('SELECT user_id, place, gross, tax_state, tax_federal, net, item, paid FROM t_payouts WHERE tournament_id = ? ORDER BY place');
 	$w->execute([$t['id']]);
 	$u = ndc_user();
 	$winners = array_map(function ($r) use ($names, $u) {
-		$row = ['place' => (int) $r['place'], 'player' => $names[(int) $r['user_id']] ?? null, 'prize' => (int) $r['gross']];
+		$row = ['place' => (int) $r['place'], 'player' => $names[(int) $r['user_id']] ?? null, 'prize' => (int) $r['gross'], 'item' => $r['item']];
 		if (ndc_is_admin($u) || ($u && (int) $u['id'] === (int) $r['user_id'])) $row += ['taxState' => (int) $r['tax_state'], 'taxFederal' => (int) $r['tax_federal'], 'net' => (int) $r['net'], 'paid' => (bool) $r['paid']];
 		return $row;
 	}, $w->fetchAll());
@@ -112,16 +112,17 @@ function ndc_act_t_save(array $in): void {
 		$name, ndc_text($in['startsAt'] ?? '', 20), max(0, (int) ($in['prize1'] ?? 0)), max(0, (int) ($in['prize2'] ?? 0)), max(0, (int) ($in['prize3'] ?? 0)),
 		min(100, max(0, (float) ($in['taxState'] ?? 0))), min(100, max(0, (float) ($in['taxFederal'] ?? 0))), max(0, (int) ($in['entryTokens'] ?? 0)),
 		min(256, max(2, (int) ($in['maxPlayers'] ?? 32))), max(60, (int) ($in['clockSec'] ?? 600)), ($in['room'] ?? '') === 'executive' ? 'executive' : 'open',
+		ndc_text($in['prize1Item'] ?? '', 80), ndc_text($in['prize2Item'] ?? '', 80), ndc_text($in['prize3Item'] ?? '', 80),
 	];
 	$db = ndc_club_db();
 	if (!empty($in['id'])) {
 		$t = ndc_tournament((int) $in['id']);
 		if (!$t) ndc_json(404, ['error' => 'Not found.']);
-		$db->prepare('UPDATE tournaments SET name = ?, starts_at = ?, prize_1 = ?, prize_2 = ?, prize_3 = ?, tax_state = ?, tax_federal = ?, entry_tokens = ?, max_players = ?, clock_sec = ?, room = ? WHERE id = ?')
+		$db->prepare('UPDATE tournaments SET name = ?, starts_at = ?, prize_1 = ?, prize_2 = ?, prize_3 = ?, tax_state = ?, tax_federal = ?, entry_tokens = ?, max_players = ?, clock_sec = ?, room = ?, prize_1_item = ?, prize_2_item = ?, prize_3_item = ? WHERE id = ?')
 			->execute(array_merge($f, [$t['id']]));
 		ndc_json(200, ['id' => (int) $t['id']]);
 	}
-	$db->prepare('INSERT INTO tournaments (name, starts_at, prize_1, prize_2, prize_3, tax_state, tax_federal, entry_tokens, max_players, clock_sec, room, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+	$db->prepare('INSERT INTO tournaments (name, starts_at, prize_1, prize_2, prize_3, tax_state, tax_federal, entry_tokens, max_players, clock_sec, room, prize_1_item, prize_2_item, prize_3_item, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
 		->execute(array_merge($f, [time()]));
 	ndc_json(200, ['id' => (int) $db->lastInsertId()]);
 }
@@ -222,12 +223,12 @@ function ndc_t_advance(int $tid): void {
 		$third = 0;
 		foreach ($matches as $m) if ((int) $m['slot'] === 1000) $third = (int) $m['winner'];
 		$db->prepare("UPDATE tournaments SET status = 'finished' WHERE id = ?")->execute([$tid]);
-		foreach ([[1, $first, (int) $t['prize_1']], [2, $second, (int) $t['prize_2']], [3, $third, (int) $t['prize_3']]] as [$place, $uid, $gross]) {
+		foreach ([[1, $first, (int) $t['prize_1'], $t['prize_1_item']], [2, $second, (int) $t['prize_2'], $t['prize_2_item']], [3, $third, (int) $t['prize_3'], $t['prize_3_item']]] as [$place, $uid, $gross, $item]) {
 			if (!$uid) continue;
 			$ts = (int) round($gross * (float) $t['tax_state'] / 100);
 			$tf = (int) round($gross * (float) $t['tax_federal'] / 100);
-			$db->prepare('INSERT INTO t_payouts (tournament_id, user_id, place, gross, tax_state, tax_federal, net) VALUES (?, ?, ?, ?, ?, ?, ?)')
-				->execute([$tid, $uid, $place, $gross, $ts, $tf, $gross - $ts - $tf]);
+			$db->prepare('INSERT INTO t_payouts (tournament_id, user_id, place, gross, tax_state, tax_federal, net, item) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+				->execute([$tid, $uid, $place, $gross, $ts, $tf, $gross - $ts - $tf, $item]);
 		}
 		ndc_notify("Tournament finished: {$t['name']}", "The tournament \"{$t['name']}\" is finished. Winners, taxes withheld and amounts to pay are in the admin page: " . ndc_site() . "/admin.html\n");
 		return;
@@ -238,7 +239,7 @@ function ndc_t_advance(int $tid): void {
 		$db->prepare('INSERT INTO t_matches (tournament_id, round, slot, p1, p2) VALUES (?, ?, ?, ?, ?)')
 			->execute([$tid, $next, intdiv($i, 2), (int) $main[$i]['winner'], (int) $main[$i + 1]['winner']]);
 	}
-	if (count($main) === 2 && (int) $t['prize_3'] > 0) {
+	if (count($main) === 2 && ((int) $t['prize_3'] > 0 || $t['prize_3_item'] !== '')) {
 		// Semi-finals done: the two losers play for 3rd place.
 		$l = fn($m) => (int) ($m['p1'] == $m['winner'] ? $m['p2'] : $m['p1']);
 		if ($l($main[0]) && $l($main[1])) {

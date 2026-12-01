@@ -394,6 +394,28 @@ async function playGame(gid, players, opts = {}) {
 	await admin.post('resign', { id: r.data.game });
 	await admin.post('admin_settings', { max_live_games: '40', free_games_day: '5' });
 
+	// Gift prizes only (laptop, tablet, phone): 3rd-place match still played, winners get the gifts, no tax.
+	r = await admin.post('t_save', { name: 'Christmas Tournament', prize1Item: 'Brand new laptop', prize2Item: 'Brand new tablet', prize3Item: 'Android phone', maxPlayers: 4, clockSec: 600 });
+	const gt = r.data.id;
+	let gl = (await anon.get('tournaments')).data.tournaments.find((x) => x.id === gt);
+	ok(gl && gl.items.join('|') === 'Brand new laptop|Brand new tablet|Android phone' && gl.prizes.every((n) => n === 0), 'gift prizes listed');
+	const gByName = { Fidelis: admin, Tunde: P1, Femi: P2, Uche: P3 };
+	for (const c of [admin, P1, P2, P3]) ok((await c.post('t_join', { id: gt })).status === 200, c.name + ' joined the gift tournament');
+	ok((await admin.post('t_start', { id: gt })).status === 200, 'gift tournament started');
+	let saw3rd = false;
+	for (let round = 0; round < 5; round++) {
+		const tt = (await anon.get('tournament', { id: gt })).data;
+		if (tt.tournament.status === 'finished') break;
+		if (tt.matches.some((m) => m.slot >= 1000)) saw3rd = true;
+		for (const m of tt.matches.filter((m) => m.status === 'playing')) await gByName[m.p2.name].post('resign', { id: m.game });
+	}
+	const gtd = (await anon.get('tournament', { id: gt })).data;
+	ok(gtd.tournament.status === 'finished' && saw3rd, 'gift tournament finished, 3rd-place match played');
+	ok(gtd.winners.length === 3 && gtd.winners.map((w) => w.item).join('|') === 'Brand new laptop|Brand new tablet|Android phone' && gtd.winners.every((w) => w.prize === 0), 'winners get the gifts');
+	const gp = (await admin.get('admin_payments')).data.prizes.filter((x) => x.tournament === 'Christmas Tournament');
+	ok(gp.length === 3 && gp.every((x) => x.tax_state === 0 && x.tax_federal === 0 && x.item), 'gifts listed for the admin, no tax');
+	ok((await admin.post('t_paid', { payout: gp[0].id, note: 'Delivered in Lagos' })).status === 200, 'gift marked as given');
+
 	const lb = (await anon.get('leaderboard')).data.players;
 	ok(lb.length >= 4 && lb[0].points >= lb[lb.length - 1].points, 'leaderboard ordered by points');
 	console.log(`club API: ${checks} checks passed`);

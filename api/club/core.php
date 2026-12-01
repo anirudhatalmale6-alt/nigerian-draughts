@@ -6,7 +6,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../lib.php';
 require_once __DIR__ . '/../schema.php';
 
-const NDC_SCHEMA = '3';
+const NDC_SCHEMA = '4';
 
 const NDC_DEFAULT_SETTINGS = [
 	'club_open' => '0',            // 0 = private test (only admins and people with the preview code)

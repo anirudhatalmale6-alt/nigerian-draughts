@@ -41,7 +41,8 @@ function ndc_migrate(PDO $pdo): void {
 		'moves' => "id $id, game_id $big NOT NULL, ply INT NOT NULL, mv TEXT NOT NULL, at $big NOT NULL",
 		'events' => "id $id, game_id $big NOT NULL, user_id $big NOT NULL, kind VARCHAR(10) NOT NULL, payload VARCHAR(40) NOT NULL, at $big NOT NULL",
 		'tournaments' => "id $id, name VARCHAR(80) NOT NULL, starts_at VARCHAR(20) NOT NULL DEFAULT '', status VARCHAR(12) NOT NULL DEFAULT 'registration',
-			prize_1 INT NOT NULL DEFAULT 0, prize_2 INT NOT NULL DEFAULT 0, prize_3 INT NOT NULL DEFAULT 0, tax_state REAL NOT NULL DEFAULT 0,
+			prize_1 INT NOT NULL DEFAULT 0, prize_2 INT NOT NULL DEFAULT 0, prize_3 INT NOT NULL DEFAULT 0,
+				prize_1_item VARCHAR(80) NOT NULL DEFAULT '', prize_2_item VARCHAR(80) NOT NULL DEFAULT '', prize_3_item VARCHAR(80) NOT NULL DEFAULT '', tax_state REAL NOT NULL DEFAULT 0,
 			tax_federal REAL NOT NULL DEFAULT 0, entry_tokens INT NOT NULL DEFAULT 0, max_players INT NOT NULL DEFAULT 32,
 			clock_sec INT NOT NULL DEFAULT 600, room VARCHAR(12) NOT NULL DEFAULT 'open', round INT NOT NULL DEFAULT 0, created_at $big NOT NULL",
 		't_players' => "id $id, tournament_id $big NOT NULL, user_id $big NOT NULL, seed INT NOT NULL DEFAULT 0, out_round INT NOT NULL DEFAULT 0, created_at $big NOT NULL",
@@ -49,7 +50,7 @@ function ndc_migrate(PDO $pdo): void {
 			game_id $big NOT NULL DEFAULT 0, winner $big NOT NULL DEFAULT 0, umpire_id $big NOT NULL DEFAULT 0, confirmed INT NOT NULL DEFAULT 0,
 			status VARCHAR(10) NOT NULL DEFAULT 'pending'",
 		't_payouts' => "id $id, tournament_id $big NOT NULL, user_id $big NOT NULL, place INT NOT NULL, gross INT NOT NULL, tax_state INT NOT NULL,
-			tax_federal INT NOT NULL, net INT NOT NULL, paid INT NOT NULL DEFAULT 0, paid_at $big NOT NULL DEFAULT 0, note VARCHAR(255) NOT NULL DEFAULT ''",
+			tax_federal INT NOT NULL, net INT NOT NULL, item VARCHAR(80) NOT NULL DEFAULT '', paid INT NOT NULL DEFAULT 0, paid_at $big NOT NULL DEFAULT 0, note VARCHAR(255) NOT NULL DEFAULT ''",
 		'campaigns' => "id $id, code VARCHAR(30) NOT NULL UNIQUE, name VARCHAR(80) NOT NULL, created_at $big NOT NULL",
 		'visits' => "day VARCHAR(10) NOT NULL, src VARCHAR(40) NOT NULL, n INT NOT NULL DEFAULT 0, PRIMARY KEY (day, src)",
 		'cpu_stats' => "day VARCHAR(10) NOT NULL, level INT NOT NULL, started INT NOT NULL DEFAULT 0, finished INT NOT NULL DEFAULT 0,
@@ -63,6 +64,10 @@ function ndc_migrate(PDO $pdo): void {
 	}
 	// Version 2: databases created before the bonus flag get the column.
 	try { $pdo->exec('ALTER TABLE ledger ADD COLUMN bonus INT NOT NULL DEFAULT 0'); } catch (PDOException $e) { /* already there */ }
+	// Version 4: prizes can be items (e.g. "Brand new laptop") as well as, or instead of, Naira.
+	foreach (['tournaments' => ['prize_1_item', 'prize_2_item', 'prize_3_item'], 't_payouts' => ['item']] as $tbl => $cols) {
+		foreach ($cols as $c) { try { $pdo->exec("ALTER TABLE $tbl ADD COLUMN $c VARCHAR(80) NOT NULL DEFAULT ''"); } catch (PDOException $e) { /* already there */ } }
+	}
 	$idx = [
 		'ledger_user' => 'ledger (user_id)', 'sessions_user' => 'sessions (user_id)', 'moves_game' => 'moves (game_id, ply)',
 		'events_game' => 'events (game_id, id)', 'games_status' => 'games (status)', 'users_seen' => 'users (last_seen)',

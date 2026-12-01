@@ -114,3 +114,5 @@ th { color: var(--muted); font-weight: 700; }
 /* footer with the YouTube channel */
 .club-foot { color: var(--muted); font-size: .8rem; text-align: center; padding: 8px 16px 24px; } .club-foot a { color: var(--accent); }
 .yt { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; font-weight: 700; } .yt svg { flex: none; }
+
+.prizes { font-weight: 800; color: var(--accent); margin: .2rem 0 .6rem; }

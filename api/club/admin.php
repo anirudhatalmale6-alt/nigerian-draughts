@@ -55,7 +55,7 @@ function ndc_act_admin_payments(): void {
 	ndc_require_admin();
 	$p = ndc_club_db()->query("SELECT p.*, u.name, u.email FROM purchases p JOIN users u ON u.id = p.user_id ORDER BY p.status = 'pending' DESC, p.id DESC LIMIT 300")->fetchAll();
 	$c = ndc_club_db()->query("SELECT c.*, u.name, u.email FROM cashouts c JOIN users u ON u.id = c.user_id ORDER BY c.status = 'pending' DESC, c.id DESC LIMIT 300")->fetchAll();
-	$t = ndc_club_db()->query('SELECT p.id, p.place, p.gross, p.tax_state, p.tax_federal, p.net, p.paid, t.name AS tournament, u.name, u.email FROM t_payouts p JOIN tournaments t ON t.id = p.tournament_id JOIN users u ON u.id = p.user_id ORDER BY p.paid, p.id DESC LIMIT 200')->fetchAll();
+	$t = ndc_club_db()->query('SELECT p.id, p.place, p.gross, p.tax_state, p.tax_federal, p.net, p.item, p.paid, t.name AS tournament, u.name, u.email, u.phone, u.city FROM t_payouts p JOIN tournaments t ON t.id = p.tournament_id JOIN users u ON u.id = p.user_id ORDER BY p.paid, p.id DESC LIMIT 200')->fetchAll();
 	ndc_json(200, ['purchases' => $p, 'cashouts' => $c, 'prizes' => $t]);
 }
 
