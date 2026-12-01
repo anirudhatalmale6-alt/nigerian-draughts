@@ -1,6 +1,6 @@
 # Helpers are included by the endpoints, never opened directly.
-<FilesMatch "^(lib|engine|schema)\.php$">
+<FilesMatch "^(lib|engine|schema|cron)\.php$">
 	Require all denied
 </FilesMatch>
 RewriteEngine On
-RewriteRule ^(lib|engine|schema)\.php$ - [F]
+RewriteRule ^(lib|engine|schema|cron)\.php$ - [F]

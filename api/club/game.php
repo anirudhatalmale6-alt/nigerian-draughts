@@ -32,6 +32,7 @@ function ndc_act_lobby(): void {
 	$u = ndc_require_user();
 	$db = ndc_club_db();
 	ndc_expire_games();
+	ndc_t_tick();
 	$online = $db->prepare('SELECT id, name, city, points, wins, losses, draws FROM users WHERE last_seen > ? AND status = ? AND id <> ? ORDER BY points DESC LIMIT 100');
 	$online->execute([time() - NDC_ONLINE_SEC, 'active', $u['id']]);
 	$busy = [];

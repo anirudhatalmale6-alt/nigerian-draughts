@@ -157,6 +157,9 @@
 				<label>State tax on prizes (%)<input name="taxState" type="number" min="0" max="100" step="0.1" value="0"></label><label>Federal tax on prizes (%)<input name="taxFederal" type="number" min="0" max="100" step="0.1" value="0"></label>
 				<label>Entry (tokens, 0 = free)<input name="entryTokens" type="number" min="0" value="0"></label><label>Clock per player (seconds)<input name="clockSec" type="number" min="60" value="600"></label></div>
 				<label>Room<select name="room"><option value="open">Open (everyone)</option><option value="executive">Executive only</option></select></label>
+				<p class="muted" style="margin:0">Several days? Give the round times (Nigerian time). Leave empty to play all rounds in one go.</p>
+				<label>Registration closes (the draw is made then)<input name="regClose" placeholder="e.g. 2026-12-11 20:00"></label>
+				<label>Round times, one per line<textarea name="schedule" rows="4" placeholder="2026-12-12 20:00&#10;2026-12-13 20:00&#10;..."></textarea></label>
 				<button class="primary">Create tournament</button></form></div>
 			<div class="card"><h2>Tournaments</h2><div class="list">${list.tournaments.map((t) => `<div class="item"><div class="who"><b>${esc(t.name)}</b><small>${t.players} players · ${t.status}${t.status === 'running' ? ' (round ' + t.round + ')' : ''}</small></div>
 				<div class="row"><button class="small" data-open="${t.id}">Manage</button>${t.status === 'registration' ? `<button class="small primary" data-start="${t.id}">Start</button>` : ''}<a href="api/club.php?a=tax_report&tournament=${t.id}">Tax CSV</a></div></div>`).join('') || '<p class="muted">None yet.</p>'}</div></div></div>
@@ -164,12 +167,19 @@
 		document.getElementById('tF').addEventListener('submit', async (e) => { e.preventDefault(); try { await post('t_save', Object.fromEntries(new FormData(e.target))); toast('Tournament created ✔'); tournaments(); } catch (er) { toast(er.message); } });
 		async function detail(id) {
 			const r = await get('tournament', { id });
-			document.getElementById('tDetail').innerHTML = `<div class="card"><h2>${esc(r.tournament.name)}: matches</h2><p class="muted" style="margin-top:0">Assign an umpire to a match: the winner then goes through only after the umpire confirms. You can also confirm or correct a result here.</p><div class="table-wrap"><table>
+			const T = r.tournament;
+			document.getElementById('tDetail').innerHTML = `<div class="card"><h2>${esc(T.name)}: schedule</h2><form class="stack" id="schF">
+				<label>Registration closes (Nigerian time; the draw is made then)<input name="regClose" value="${esc(T.regCloseText)}" placeholder="2026-12-11 20:00"></label>
+				<label>Round times, one per line (Nigerian time)<textarea name="schedule" rows="5">${esc(T.scheduleText)}</textarea></label>
+				<small class="muted">${T.schedule.map((s, i) => `Round ${i + 1}: ${esc(s.label)}`).join(' · ') || 'No times: rounds follow each other straight away.'}</small>
+				<button class="primary">Save schedule</button></form></div>
+			<div class="card"><h2>${esc(r.tournament.name)}: matches</h2><p class="muted" style="margin-top:0">Assign an umpire to a match: the winner then goes through only after the umpire confirms. You can also confirm or correct a result here.</p><div class="table-wrap"><table>
 				<tr><th>Round</th><th>Players</th><th>Status</th><th>Umpire</th><th>Result</th></tr>
 				${r.matches.map((m) => `<tr><td>${m.slot >= 1000 ? '3rd place' : m.round}</td><td>${esc(m.p1?.name || 'bye')} vs ${esc(m.p2?.name || 'bye')}${m.game ? ` <a href="club.html#watch=${m.game}" target="_blank">watch</a>` : ''}</td><td>${m.status}</td>
 					<td>${m.status === 'done' ? esc(m.umpire || '') : `<select data-ump="${m.id}"><option value="0">none</option>${umps.map((u) => `<option value="${u.id}" ${m.umpire === u.name ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>`}</td>
 					<td>${m.status === 'done' ? `<b>${esc((m.winner === m.p1?.id ? m.p1 : m.p2)?.name || '')}</b>` : m.p1 && m.p2 ? `<div class="row"><button class="small" data-win="${m.id}" data-u="${m.p1.id}">${esc(m.p1.name)} wins</button><button class="small" data-win="${m.id}" data-u="${m.p2.id}">${esc(m.p2.name)} wins</button></div>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Starts when you press Start.</td></tr>'}
 				</table></div><p class="muted">Players: ${r.players.map((p) => esc(p.name)).join(', ') || 'none yet'}</p></div>`;
+			document.getElementById('schF').onsubmit = async (e) => { e.preventDefault(); try { await post('t_schedule', { id, ...Object.fromEntries(new FormData(e.target)) }); toast('Schedule saved ✔'); detail(id); } catch (er) { toast(er.message); } };
 			document.getElementById('tDetail').onchange = async (e) => { const s = e.target.closest('[data-ump]'); if (!s) return; try { await post('t_umpire', { match: +s.dataset.ump, umpire: +s.value }); toast('Umpire assigned ✔'); } catch (er) { toast(er.message); } };
 			document.getElementById('tDetail').onclick = async (e) => { const b = e.target.closest('[data-win]'); if (!b) return; if (!confirm('Confirm this result?')) return; try { await post('t_confirm', { match: +b.dataset.win, winner: +b.dataset.u }); toast('Result confirmed ✔'); detail(id); } catch (er) { toast(er.message); } };
 		}

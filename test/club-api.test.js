@@ -416,6 +416,65 @@ async function playGame(gid, players, opts = {}) {
 	ok(gp.length === 3 && gp.every((x) => x.tax_state === 0 && x.tax_federal === 0 && x.item), 'gifts listed for the admin, no tax');
 	ok((await admin.post('t_paid', { payout: gp[0].id, note: 'Delivered in Lagos' })).status === 200, 'gift marked as given');
 
+	// Multi-day tournament: registration closes at a time, each round starts at its own time (Nigerian time),
+	// players get their pairing by email (queued), the cron job opens rounds, ends abandoned games and sends the emails.
+	{
+		const { DatabaseSync } = require('node:sqlite');
+		const { execFileSync } = require('child_process');
+		const sql = new DatabaseSync(require('path').join(os.tmpdir(), 'ndc-test.sqlite'));
+		const lagos = (minutes) => new Date(Date.now() + minutes * 60000 + 3600000).toISOString().slice(0, 16).replace('T', ' ');
+		const cron = () => execFileSync('php', ['api/cron.php'], { env: { ...process.env, NDC_TEST: '1', NDC_CONFIG: require('path').resolve('test/config-test.php'), TMPDIR: os.tmpdir() } });
+		r = await admin.post('t_save', { name: 'Xmas Daily', prize1Item: 'Laptop', maxPlayers: 200, clockSec: 600, regClose: lagos(60), schedule: [lagos(120), lagos(180)].join('\n') });
+		const st = r.data.id;
+		ok(r.status === 200, 'scheduled tournament created');
+		for (const c of [admin, P1, P2, P3]) await c.post('t_join', { id: st });
+		let sd = (await anon.get('tournament', { id: st })).data;
+		ok(sd.tournament.status === 'registration' && sd.tournament.schedule.length === 2 && /,/.test(sd.tournament.schedule[0].label), 'still registering before the close time; schedule shown');
+		ok((await admin.post('t_schedule', { id: st, regClose: 'next friday', schedule: '' })).status === 422, 'bad times refused');
+		// Registration closes (time passed): draw made, round 1 waits for its time, pairings queued.
+		await admin.post('t_schedule', { id: st, regClose: lagos(-1), schedule: [lagos(120), lagos(180)].join('\n') });
+		sd = (await anon.get('tournament', { id: st })).data;
+		const r1 = sd.matches.filter((m) => m.round === 1);
+		ok(sd.tournament.status === 'running' && r1.length === 2 && r1.every((m) => m.status === 'pending' && !m.game), 'draw made at close time; round 1 waits for its time');
+		const q1 = sql.prepare("SELECT to_email, subject, body FROM mail_queue WHERE body LIKE '%Xmas Daily%' AND sent_at = 0").all();
+		ok(q1.length === 4 && q1.every((m) => /you play \w+ in round 1 on .*Nigerian time/.test(m.body)), `pairing emails queued (${q1.length})`);
+		// Round 1 time comes: the cron job opens it (once, even if run twice), and sends some emails.
+		await admin.post('t_schedule', { id: st, regClose: lagos(-1), schedule: [lagos(-1), lagos(180)].join('\n') });
+		cron(); cron();
+		sd = (await anon.get('tournament', { id: st })).data;
+		const g1 = sd.matches.filter((m) => m.round === 1);
+		ok(g1.every((m) => m.status === 'playing' && m.game), 'round 1 opened at its time');
+		const dup = sql.prepare("SELECT match_id, COUNT(*) AS n FROM games WHERE match_id IN (" + g1.map((m) => m.id).join(',') + ") GROUP BY match_id").all();
+		ok(dup.length === 2 && dup.every((d) => d.n === 1), 'never two games for one match');
+		ok(sql.prepare("SELECT COUNT(*) AS n FROM mail_queue WHERE body LIKE '%Xmas Daily%' AND sent_at > 0").get().n >= 3, 'cron sends queued emails');
+		// One player never turns up: their clock runs out with nobody watching; the cron job ends the game.
+		const absent = g1[0];
+		sql.prepare("UPDATE games SET w_ms = 1, b_ms = 1, turn_started = 0 WHERE id = ?").run(absent.game);
+		await gByName[g1[1].p2.name].post('resign', { id: g1[1].game });
+		cron();
+		sd = (await anon.get('tournament', { id: st })).data;
+		ok(sd.matches.find((m) => m.id === absent.id).status === 'done', 'absent player loses on time (cron)');
+		const r2 = sd.matches.filter((m) => m.round === 2);
+		ok(r2.length === 1 && r2[0].status === 'pending' && sd.tournament.round === 2, 'final waits for its own day');
+		const mine = gByName[r2[0].p1.name];
+		const myView = (await mine.get('tournament', { id: st })).data;
+		ok(myView.matches.some((m) => m.round === 2), 'finalist sees the final');
+		await admin.post('t_schedule', { id: st, regClose: lagos(-1), schedule: [lagos(-60), lagos(-1)].join('\n') });
+		sd = (await anon.get('tournament', { id: st })).data;
+		ok(sd.matches.find((m) => m.round === 2).status === 'playing', 'final opens at its time (page load)');
+		// Fewer players than planned: round 1 keeps the first date and the final keeps the last date.
+		const days = [1, 2, 3, 4, 5, 6, 8, 10].map((d) => lagos(d * 1440));
+		r = await admin.post('t_save', { name: 'Short Cup', maxPlayers: 200, clockSec: 600, regClose: lagos(60), schedule: days.join('\n') });
+		const sc = r.data.id;
+		let sv = (await anon.get('tournament', { id: sc })).data.tournament;
+		ok(sv.schedule.length === 8, 'before the draw: the 8 planned dates');
+		for (const c of [admin, P1, P2, P3]) await c.post('t_join', { id: sc });
+		await admin.post('t_schedule', { id: sc, regClose: lagos(-1), schedule: days.join('\n') });
+		sv = (await anon.get('tournament', { id: sc })).data.tournament;
+		ok(sv.schedule.length === 2 && sv.schedule[1].at - sv.schedule[0].at === 9 * 86400, `4 players: round 1 on the first date, final on the last (${sv.schedule.map((x) => x.label).join(' / ')})`);
+		sql.close();
+	}
+
 	const lb = (await anon.get('leaderboard')).data.players;
 	ok(lb.length >= 4 && lb[0].points >= lb[lb.length - 1].points, 'leaderboard ordered by points');
 	console.log(`club API: ${checks} checks passed`);

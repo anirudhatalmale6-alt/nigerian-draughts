@@ -31,7 +31,7 @@ $post = [
 	'buy' => 'ndc_act_buy', 'pay_membership' => 'ndc_act_pay_membership', 'cashout' => 'ndc_act_cashout',
 	't_join' => 'ndc_act_t_join', 't_leave' => 'ndc_act_t_leave', 't_confirm' => 'ndc_act_t_confirm',
 	't_save' => 'ndc_act_t_save', 't_start' => 'ndc_act_t_start', 't_umpire' => 'ndc_act_t_umpire', 't_paid' => 'ndc_act_t_paid',
-	'admin_member' => 'ndc_act_admin_member', 'admin_purchase' => 'ndc_act_admin_purchase', 'admin_cashout' => 'ndc_act_admin_cashout',
+	'admin_member' => 'ndc_act_admin_member', 't_schedule' => 'ndc_act_t_schedule', 'admin_purchase' => 'ndc_act_admin_purchase', 'admin_cashout' => 'ndc_act_admin_cashout',
 	'admin_settings' => 'ndc_act_admin_settings', 'admin_campaign' => 'ndc_act_admin_campaign', 'admin_launch_mail' => 'ndc_act_admin_launch_mail',
 	'track' => 'ndc_act_track', 'visit' => 'ndc_act_visit',
 ];

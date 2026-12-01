@@ -14,10 +14,14 @@ function ndc_tournament(int $id): ?array {
 function ndc_t_public(array $t): array {
 	return ['id' => (int) $t['id'], 'name' => $t['name'], 'startsAt' => $t['starts_at'], 'status' => $t['status'], 'round' => (int) $t['round'],
 		'prizes' => [(int) $t['prize_1'], (int) $t['prize_2'], (int) $t['prize_3']], 'items' => [$t['prize_1_item'], $t['prize_2_item'], $t['prize_3_item']], 'entryTokens' => (int) $t['entry_tokens'],
-		'maxPlayers' => (int) $t['max_players'], 'room' => $t['room'], 'taxState' => (float) $t['tax_state'], 'taxFederal' => (float) $t['tax_federal']];
+		'maxPlayers' => (int) $t['max_players'], 'room' => $t['room'], 'taxState' => (float) $t['tax_state'], 'taxFederal' => (float) $t['tax_federal'],
+		'regClose' => ($c = ndc_t_time($t['reg_close'])) ? ['at' => $c, 'label' => ndc_t_label($c)] : null,
+		'schedule' => ($rt = ndc_t_round_times($t)),
+		'scheduleText' => $t['schedule'], 'regCloseText' => $t['reg_close']];
 }
 
 function ndc_act_tournaments(): void {
+	ndc_t_tick();
 	$db = ndc_club_db();
 	$rows = $db->query('SELECT * FROM tournaments ORDER BY id DESC LIMIT 30')->fetchAll();
 	$u = ndc_user();
@@ -34,6 +38,7 @@ function ndc_act_tournaments(): void {
 
 /** Full bracket, players and winners (public). */
 function ndc_act_tournament(array $in): void {
+	ndc_t_tick();
 	$t = ndc_tournament((int) ($in['id'] ?? $_GET['id'] ?? 0));
 	if (!$t) ndc_json(404, ['error' => 'Tournament not found.']);
 	$db = ndc_club_db();
@@ -113,18 +118,35 @@ function ndc_act_t_save(array $in): void {
 		min(100, max(0, (float) ($in['taxState'] ?? 0))), min(100, max(0, (float) ($in['taxFederal'] ?? 0))), max(0, (int) ($in['entryTokens'] ?? 0)),
 		min(256, max(2, (int) ($in['maxPlayers'] ?? 32))), max(60, (int) ($in['clockSec'] ?? 600)), ($in['room'] ?? '') === 'executive' ? 'executive' : 'open',
 		ndc_text($in['prize1Item'] ?? '', 80), ndc_text($in['prize2Item'] ?? '', 80), ndc_text($in['prize3Item'] ?? '', 80),
+		ndc_t_time(trim((string) ($in['regClose'] ?? ''))) ? trim((string) $in['regClose']) : '',
+		implode("\n", array_map(fn($ts) => (new DateTime('@' . $ts))->setTimezone(new DateTimeZone('Africa/Lagos'))->format('Y-m-d H:i'), ndc_t_schedule(['schedule' => (string) ($in['schedule'] ?? '')]))),
 	];
+	if (trim((string) ($in['schedule'] ?? '')) !== '' && $f[15] === '') ndc_json(422, ['error' => 'Round times must look like 2026-12-12 20:00 (one per line).']);
 	$db = ndc_club_db();
 	if (!empty($in['id'])) {
 		$t = ndc_tournament((int) $in['id']);
 		if (!$t) ndc_json(404, ['error' => 'Not found.']);
-		$db->prepare('UPDATE tournaments SET name = ?, starts_at = ?, prize_1 = ?, prize_2 = ?, prize_3 = ?, tax_state = ?, tax_federal = ?, entry_tokens = ?, max_players = ?, clock_sec = ?, room = ?, prize_1_item = ?, prize_2_item = ?, prize_3_item = ? WHERE id = ?')
+		$db->prepare('UPDATE tournaments SET name = ?, starts_at = ?, prize_1 = ?, prize_2 = ?, prize_3 = ?, tax_state = ?, tax_federal = ?, entry_tokens = ?, max_players = ?, clock_sec = ?, room = ?, prize_1_item = ?, prize_2_item = ?, prize_3_item = ?, reg_close = ?, schedule = ? WHERE id = ?')
 			->execute(array_merge($f, [$t['id']]));
 		ndc_json(200, ['id' => (int) $t['id']]);
 	}
-	$db->prepare('INSERT INTO tournaments (name, starts_at, prize_1, prize_2, prize_3, tax_state, tax_federal, entry_tokens, max_players, clock_sec, room, prize_1_item, prize_2_item, prize_3_item, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+	$db->prepare('INSERT INTO tournaments (name, starts_at, prize_1, prize_2, prize_3, tax_state, tax_federal, entry_tokens, max_players, clock_sec, room, prize_1_item, prize_2_item, prize_3_item, reg_close, schedule, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
 		->execute(array_merge($f, [time()]));
 	ndc_json(200, ['id' => (int) $db->lastInsertId()]);
+}
+
+/** Changes only the registration close and the round times (Nigerian time). */
+function ndc_act_t_schedule(array $in): void {
+	ndc_require_admin();
+	$t = ndc_tournament((int) ($in['id'] ?? 0));
+	if (!$t) ndc_json(404, ['error' => 'Not found.']);
+	$close = trim((string) ($in['regClose'] ?? ''));
+	if ($close !== '' && !ndc_t_time($close)) ndc_json(422, ['error' => 'Registration close must look like 2026-12-11 20:00.']);
+	$lines = array_filter(array_map('trim', preg_split('/[\r\n]+/', (string) ($in['schedule'] ?? ''))));
+	foreach ($lines as $l) if (!ndc_t_time($l)) ndc_json(422, ['error' => "\"$l\" is not a time like 2026-12-12 20:00."]);
+	ndc_club_db()->prepare('UPDATE tournaments SET reg_close = ?, schedule = ? WHERE id = ?')->execute([$close, implode("\n", $lines), $t['id']]);
+	ndc_t_tick();
+	ndc_json(200, ['ok' => true]);
 }
 
 /** Starts the tournament: seeds by points (best players get the byes) and opens round 1. */
@@ -132,14 +154,20 @@ function ndc_act_t_start(array $in): void {
 	ndc_require_admin();
 	$t = ndc_tournament((int) ($in['id'] ?? 0));
 	if (!$t || $t['status'] !== 'registration') ndc_json(409, ['error' => 'This tournament has already started.']);
+	$err = ndc_t_start_now($t);
+	if ($err) ndc_json(422, ['error' => $err]);
+	ndc_json(200, ['ok' => true]);
+}
+
+/** Closes registration and draws the bracket. Round 1 starts now, or at its scheduled time. Returns an error message or null. */
+function ndc_t_start_now(array $t): ?string {
 	$db = ndc_club_db();
 	$q = $db->prepare('SELECT p.id, p.user_id FROM t_players p JOIN users u ON u.id = p.user_id WHERE p.tournament_id = ? ORDER BY u.points DESC, p.id');
 	$q->execute([$t['id']]);
 	$players = $q->fetchAll();
-	if (count($players) < 2) ndc_json(422, ['error' => 'At least 2 players are needed.']);
+	if (count($players) < 2) return 'At least 2 players are needed.';
 	$size = 1;
 	while ($size < count($players)) $size *= 2;
-	foreach ($players as $i => $p) $db->prepare('UPDATE t_players SET seed = ? WHERE id = ?')->execute([$i + 1, $p['id']]);
 	// Standard seeding order (1 v 8, 4 v 5, 2 v 7, 3 v 6 ...): top seeds meet byes first.
 	$order = [1];
 	while (count($order) < $size) {
@@ -151,24 +179,136 @@ function ndc_act_t_start(array $in): void {
 	$bySeed = [];
 	foreach ($players as $i => $p) $bySeed[$i + 1] = (int) $p['user_id'];
 	$db->beginTransaction();
+	// Claim the start, so a second request (or the cron job) can never draw the bracket twice.
+	$claim = $db->prepare("UPDATE tournaments SET status = 'running', round = 1 WHERE id = ? AND status = 'registration'");
+	$claim->execute([$t['id']]);
+	if ($claim->rowCount() !== 1) { $db->rollBack(); return 'This tournament has already started.'; }
+	foreach ($players as $i => $p) $db->prepare('UPDATE t_players SET seed = ? WHERE id = ?')->execute([$i + 1, $p['id']]);
 	for ($slot = 0; $slot < $size / 2; $slot++) {
 		$a = $bySeed[$order[2 * $slot]] ?? 0;
 		$b = $bySeed[$order[2 * $slot + 1]] ?? 0;
 		$db->prepare('INSERT INTO t_matches (tournament_id, round, slot, p1, p2) VALUES (?, 1, ?, ?, ?)')->execute([$t['id'], $slot, $a, $b]);
 	}
-	$db->prepare("UPDATE tournaments SET status = 'running', round = 1 WHERE id = ?")->execute([$t['id']]);
 	$db->commit();
 	ndc_t_open_round((int) $t['id'], 1);
-	ndc_json(200, ['ok' => true]);
+	return null;
 }
 
-/** Starts every game of a round; a player without an opponent (a bye) goes through directly. */
+/** The time of each round to show players: the planned list before the draw, the real rounds after it. */
+function ndc_t_round_times(array $t): array {
+	$s = ndc_t_schedule($t);
+	if (!$s) return [];
+	$rounds = ndc_t_rounds($t) ?? count($s);
+	$out = [];
+	for ($r = 1; $r <= $rounds; $r++) { $at = ndc_t_round_time($t, $r); if ($at) $out[] = ['round' => $r, 'at' => $at, 'label' => ndc_t_label($at)]; }
+	return $out;
+}
+
+/* ---------- Schedule (multi-day tournaments): times are Nigerian time, "YYYY-MM-DD HH:MM" ---------- */
+
+function ndc_t_time(string $s): ?int {
+	if (!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/', $s)) return null;
+	$d = DateTime::createFromFormat('Y-m-d H:i', $s, new DateTimeZone('Africa/Lagos'));
+	return $d ? $d->getTimestamp() : null;
+}
+
+function ndc_t_label(int $ts): string {
+	return (new DateTime('@' . $ts))->setTimezone(new DateTimeZone('Africa/Lagos'))->format('D j M, g:ia');
+}
+
+/** Round start times: one line per round. Rounds without a time start as soon as the previous round ends. */
+function ndc_t_schedule(array $t): array {
+	$out = [];
+	foreach (preg_split('/[\r\n,]+/', (string) $t['schedule']) as $line) { $ts = ndc_t_time(trim($line)); if ($ts) $out[] = $ts; }
+	return $out;
+}
+
+/** Number of rounds once the draw is made (null before). */
+function ndc_t_rounds(array $t): ?int {
+	if ($t['status'] === 'registration') return null;
+	$q = ndc_club_db()->prepare('SELECT COUNT(*) FROM t_matches WHERE tournament_id = ? AND round = 1 AND slot < 1000');
+	$q->execute([$t['id']]);
+	$n = (int) $q->fetchColumn();
+	return $n > 0 ? (int) round(log($n * 2, 2)) : null;
+}
+
+/**
+ * Start time of a round. Round 1 always uses the first time and the final always the last one; with
+ * fewer players (fewer rounds) the unused dates in the middle are skipped. With more rounds than
+ * times, the extra early rounds follow each other on the first day.
+ */
+function ndc_t_round_time(array $t, int $round): ?int {
+	$s = ndc_t_schedule($t);
+	$n = count($s);
+	if (!$n) return null;
+	$rounds = ndc_t_rounds($t);
+	if ($rounds === null) return $s[$round - 1] ?? null;
+	if ($rounds <= $n) return $round === 1 ? $s[0] : ($s[$n - $rounds + $round - 1] ?? null);
+	return $s[max(0, $round - 1 - ($rounds - $n))];
+}
+
+/** Opens rounds whose time has come and starts tournaments whose registration has closed. Runs from the cron job and from page loads. */
+function ndc_t_tick(): void {
+	$db = ndc_club_db();
+	$rows = $db->query("SELECT * FROM tournaments WHERE status = 'running' OR (status = 'registration' AND reg_close <> '')")->fetchAll();
+	foreach ($rows as $t) {
+		if ($t['status'] === 'registration') {
+			$close = ndc_t_time($t['reg_close']);
+			if ($close && time() >= $close) ndc_t_start_now($t);
+			continue;
+		}
+		$at = ndc_t_round_time($t, (int) $t['round']);
+		if ($at && time() >= $at) {
+			$q = $db->prepare("SELECT COUNT(*) FROM t_matches WHERE tournament_id = ? AND round = ? AND status = 'pending'");
+			$q->execute([$t['id'], $t['round']]);
+			if ((int) $q->fetchColumn() > 0) ndc_t_open_round((int) $t['id'], (int) $t['round']);
+		}
+	}
+}
+
+/** Tells each player of a scheduled round who they play and when (queued emails, once per match). */
+function ndc_t_notify_round(array $t, int $round, int $at): void {
+	$db = ndc_club_db();
+	$q = $db->prepare('SELECT * FROM t_matches WHERE tournament_id = ? AND round = ? AND notified = 0');
+	$q->execute([$t['id'], $round]);
+	$matches = $q->fetchAll();
+	if (!$matches) return;
+	$ids = [];
+	foreach ($matches as $m) { $ids[] = $m['p1']; $ids[] = $m['p2']; }
+	$u = $db->query('SELECT id, name, email FROM users WHERE id IN (' . implode(',', array_map('intval', array_merge([0], $ids))) . ')')->fetchAll();
+	$users = array_column($u, null, 'id');
+	$when = ndc_t_label($at) . ' (Nigerian time)';
+	$link = ndc_site() . '/club.html#t=' . $t['id'];
+	foreach ($matches as $m) {
+		$db->prepare('UPDATE t_matches SET notified = 1 WHERE id = ?')->execute([$m['id']]);
+		$what = (int) $m['slot'] >= 1000 ? 'the match for 3rd place' : "round $round";
+		foreach ([[(int) $m['p1'], (int) $m['p2']], [(int) $m['p2'], (int) $m['p1']]] as [$me, $opp]) {
+			if (!$me || empty($users[$me])) continue;
+			$name = $users[$me]['name'];
+			$body = $opp && !empty($users[$opp])
+				? "Hello $name,\n\n{$t['name']}: you play {$users[$opp]['name']} in $what on $when.\n\nBe online a few minutes before at:\n" . ndc_site() . "/club.html\nYour game opens by itself at that time. If you are not there, your clock runs and you lose the match.\n\nThe bracket: $link\n\nGood luck!\nNaija Draft Club\n"
+				: "Hello $name,\n\n{$t['name']}: you have no opponent in $what, so you go straight through to the next round. We'll email you your next match.\n\nThe bracket: $link\n\nNaija Draft Club\n";
+			ndc_mail_queue($users[$me]['email'], "{$t['name']}: your match on " . ndc_t_label($at), $body);
+		}
+	}
+}
+
 function ndc_t_open_round(int $tid, int $round): void {
 	$t = ndc_tournament($tid);
 	$db = ndc_club_db();
+	$at = ndc_t_round_time($t, $round);
+	if ($at && time() < $at) {
+		// Scheduled round: tell the players now, start the games at the time (cron job / next page load).
+		ndc_t_notify_round($t, $round, $at);
+		return;
+	}
 	$q = $db->prepare("SELECT * FROM t_matches WHERE tournament_id = ? AND round = ? AND status = 'pending'");
 	$q->execute([$tid, $round]);
 	foreach ($q->fetchAll() as $m) {
+		// Claim the match, so two requests opening the round at the same moment never create two games.
+		$claim = $db->prepare("UPDATE t_matches SET status = 'opening' WHERE id = ? AND status = 'pending'");
+		$claim->execute([$m['id']]);
+		if ($claim->rowCount() !== 1) continue;
 		if ($m['p1'] && $m['p2']) {
 			[$w, $b] = random_int(0, 1) ? [(int) $m['p1'], (int) $m['p2']] : [(int) $m['p2'], (int) $m['p1']];
 			$gid = ndc_create_game($w, $b, (int) $t['clock_sec'], 0, $t['room'], (int) $m['id']);

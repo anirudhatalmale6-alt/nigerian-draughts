@@ -116,3 +116,6 @@ th { color: var(--muted); font-weight: 700; }
 .yt { display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; font-weight: 700; } .yt svg { flex: none; }
 
 .prizes { font-weight: 800; color: var(--accent); margin: .2rem 0 .6rem; }
+
+.sched { margin: .4rem 0 .8rem; } .sched summary { cursor: pointer; font-weight: 800; } .sched ol { margin: .4rem 0; padding-left: 1.3rem; } .sched li.now { color: var(--accent); }
+.sched ol.plain { list-style: none; padding-left: 0; }

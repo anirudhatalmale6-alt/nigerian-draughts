@@ -6,7 +6,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../lib.php';
 require_once __DIR__ . '/../schema.php';
 
-const NDC_SCHEMA = '4';
+const NDC_SCHEMA = '5';
 
 const NDC_DEFAULT_SETTINGS = [
 	'club_open' => '0',            // 0 = private test (only admins and people with the preview code)
@@ -25,6 +25,7 @@ const NDC_DEFAULT_SETTINGS = [
 	'bank_details' => '',
 	'max_stake' => '50',
 	'free_games_day' => '5',       // free live games (no stake) per player per day; 0 = unlimited. Games for tokens are always unlimited.
+	'mail_per_min' => '3',         // queued emails sent per cron minute (host mail limit)
 	'max_live_games' => '40',      // safety cap on live games at the same moment (free games wait when full; 0 = no cap)
 ];
 
@@ -212,6 +213,26 @@ function ndc_member_active(array $u): bool {
 function ndc_public_user(array $u): array {
 	return ['id' => (int) $u['id'], 'name' => $u['name'], 'city' => $u['city'], 'points' => (int) $u['points'],
 		'wins' => (int) $u['wins'], 'losses' => (int) $u['losses'], 'draws' => (int) $u['draws']];
+}
+
+/** Puts an email in the queue; the cron job sends a few per minute. */
+function ndc_mail_queue(string $to, string $subject, string $body): void {
+	ndc_club_db()->prepare('INSERT INTO mail_queue (to_email, subject, body, created_at) VALUES (?, ?, ?, ?)')->execute([$to, mb_substr($subject, 0, 200), $body, time()]);
+}
+
+/** Sends up to $max queued emails (oldest first). */
+function ndc_mail_queue_send(int $max): int {
+	$db = ndc_club_db();
+	$q = $db->prepare('SELECT * FROM mail_queue WHERE sent_at = 0 ORDER BY id LIMIT ' . max(0, $max));
+	$q->execute();
+	$n = 0;
+	foreach ($q->fetchAll() as $m) {
+		// Claim first, so two cron runs never send the same email twice.
+		$c = $db->prepare('UPDATE mail_queue SET sent_at = ? WHERE id = ? AND sent_at = 0');
+		$c->execute([time(), $m['id']]);
+		if ($c->rowCount() === 1 && ndc_mail_user($m['to_email'], $m['subject'], $m['body'])) $n++;
+	}
+	return $n;
 }
 
 function ndc_admin_emails(): array {
