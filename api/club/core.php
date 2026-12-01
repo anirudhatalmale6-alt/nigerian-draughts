@@ -138,6 +138,21 @@ function ndc_balance(int $userId): int {
 	return (int) $q->fetchColumn();
 }
 
+/**
+ * Tokens a member may refund. The free welcome tokens can't be refunded: they are used first in games,
+ * so free tokens still unused are held back. Tokens won or bought are refundable.
+ */
+function ndc_refundable(int $userId): int {
+	$q = ndc_club_db()->prepare("SELECT kind, COALESCE(SUM(delta), 0) AS n FROM ledger WHERE user_id = ? GROUP BY kind");
+	$q->execute([$userId]);
+	$by = [];
+	foreach ($q->fetchAll() as $r) $by[$r['kind']] = (int) $r['n'];
+	$balance = array_sum($by);
+	$spent = -(($by['stake'] ?? 0) + ($by['entry'] ?? 0)) - (($by['stake_back'] ?? 0) + ($by['entry_back'] ?? 0));
+	$freeLeft = max(0, min($balance, ($by['starter'] ?? 0) - $spent));
+	return max(0, $balance - $freeLeft);
+}
+
 function ndc_ledger(int $userId, int $delta, string $kind, string $ref = '', string $note = ''): void {
 	ndc_club_db()->prepare('INSERT INTO ledger (user_id, delta, kind, ref, note, created_at) VALUES (?, ?, ?, ?, ?, ?)')
 		->execute([$userId, $delta, $kind, $ref, mb_substr($note, 0, 255), time()]);

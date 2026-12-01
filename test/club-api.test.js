@@ -205,6 +205,12 @@ async function playGame(gid, players, opts = {}) {
 	await admin.post('admin_cashout', { id: co.id, decision: 'paid' });
 	ok((await A.get('wallet')).data.tokens === before - 2, 'paid cash-out keeps tokens deducted');
 
+	// Free welcome tokens can't be refunded (C has only the 3 free tokens, never staked).
+	r = await C.get('wallet');
+	ok(r.data.tokens === 3 && r.data.refundable === 0, 'free tokens are not refundable');
+	r = await C.post('cashout', { tokens: 1, bank: 'GTBank', account: '0123456789', accountName: 'Chidi Test' });
+	ok(r.status === 422 && /free welcome tokens/.test(r.data.error), 'cash-out of free tokens refused');
+
 	// Money switch off: no stakes, no sales.
 	await admin.post('admin_settings', { money_enabled: '0' });
 	ok((await A.post('challenge', { stake: 1 })).status === 422 && (await A.post('buy', { tokens: 1 })).status === 422, 'money switch off blocks stakes and sales');
