@@ -20,7 +20,7 @@ const NDC_DEFAULT_SETTINGS = [
 	'cashout_fee_pct' => '15',     // service charge when tokens are refunded (cash-out)
 	'starter_tokens' => '3',
 	'exec_points' => '1000',
-	'points_win' => '3', 'points_draw' => '1', 'points_loss' => '1',
+	'points_win' => '3', 'points_draw' => '1', 'points_loss' => '0',
 	'clock_sec' => '600',
 	'bank_details' => '',
 	'max_stake' => '50',
