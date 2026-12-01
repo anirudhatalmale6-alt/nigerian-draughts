@@ -4,7 +4,7 @@
 declare(strict_types=1);
 
 function ndc_ref_code(): string {
-	return 'NDC-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 6));
+	return 'DRAFT-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 6));
 }
 
 function ndc_act_wallet(): void {

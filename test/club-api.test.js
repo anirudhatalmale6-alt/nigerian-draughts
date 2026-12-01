@@ -105,7 +105,7 @@ async function playGame(gid, players, opts = {}) {
 
 	// Buying tokens: pending until the office approves.
 	r = await A.post('buy', { tokens: 10 });
-	ok(r.status === 200 && r.data.amount === 5000 && /^NDC-/.test(r.data.ref) && r.data.bank.includes('0123456789'), 'token order with reference and bank details');
+	ok(r.status === 200 && r.data.amount === 5000 && /^DRAFT-[0-9A-F]{6}$/.test(r.data.ref) && r.data.bank.includes('0123456789'), 'token order with reference and bank details');
 	r = await A.get('wallet');
 	ok(r.data.tokens === 3 && r.data.purchases[0].status === 'pending', 'tokens not added before approval');
 	const pay = (await admin.get('admin_payments')).data.purchases.find((p) => p.status === 'pending');
