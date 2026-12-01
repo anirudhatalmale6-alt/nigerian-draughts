@@ -39,12 +39,12 @@
 				<span>🪙 Club tokens (15% and entries): <b>${c.clubTokens}</b></span><span>📝 Waiting list: <b>${c.waitlist}</b></span></div></div>
 			<div class="grid2"><div class="card"><h2>Switches</h2><div class="list">
 				${sw('club_open', 'Club open to everyone', 'Off = private test: only admins and people with the preview link can sign up and play.')}
-				${sw('money_enabled', 'Tokens, stakes and cash-out', 'Token sales by bank transfer, staked games (85% winner, 15% club) and cash-out requests.')}
+				${sw('money_enabled', 'Tokens, stakes and cash-out', 'Token sales by bank transfer, games for tokens (the winner takes the stakes, less the club fee below if set) and cash-out requests.')}
 				${sw('paid_membership', 'Paid yearly membership', `Members pay ${ngn(s.membership_ngn)} a year once the free period ends (${esc(s.free_until)}).`)}
 			</div></div>
 			<div class="card"><h2>Settings</h2><form class="stack" id="setF">
 				<div class="grid2"><label>Free membership until<input name="free_until" type="date" value="${esc(s.free_until)}"></label><label>Membership price (₦/year)<input name="membership_ngn" type="number" value="${esc(s.membership_ngn)}"></label>
-				<label>Token price (₦)<input name="token_ngn" type="number" value="${esc(s.token_ngn)}"></label><label>Club fee on stakes (%)<input name="rake_pct" type="number" value="${esc(s.rake_pct)}"></label>
+				<label>Token price (₦)<input name="token_ngn" type="number" value="${esc(s.token_ngn)}"></label><label>Club fee on stakes (%, 0 = none)<input name="rake_pct" type="number" value="${esc(s.rake_pct)}"></label>
 				<label>Cash-out service charge (%)<input name="cashout_fee_pct" type="number" value="${esc(s.cashout_fee_pct)}"></label>
 				<label>Starter tokens for new members<input name="starter_tokens" type="number" value="${esc(s.starter_tokens)}"></label><label>Highest stake (tokens)<input name="max_stake" type="number" value="${esc(s.max_stake)}"></label>
 				<label>Free games per player per day (0 = unlimited)<input name="free_games_day" type="number" value="${esc(s.free_games_day)}"></label><label>Most live games at the same time (0 = no limit)<input name="max_live_games" type="number" value="${esc(s.max_live_games)}"></label>

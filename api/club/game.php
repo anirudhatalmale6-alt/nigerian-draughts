@@ -174,7 +174,7 @@ function ndc_expire_games(): void {
 	}
 }
 
-/** Closes a game once: result, points, win/loss counts, stakes (winner gets 85%, club 15%; draw = stakes back). */
+/** Closes a game once: result, points, win/loss counts, stakes (winner gets both stakes, less the club fee if one is set; draw = stakes back). */
 function ndc_finish_game(array $g, string $result, string $reason): void {
 	$db = ndc_club_db();
 	$clk = ndc_clocks($g);
@@ -200,7 +200,7 @@ function ndc_finish_game(array $g, string $result, string $reason): void {
 			$freePot = array_sum(array_map(fn($x) => $x[0], ndc_held("game:$gid", 'stake')));
 			$won = $pot - $club;
 			ndc_give($winner, $won, (int) ceil($won * $freePot / $pot), 'win', "game:$gid", "Won game #$gid");
-			ndc_ledger(0, $club, 'club_fee', "game:$gid", "Club fee, game #$gid");
+			if ($club > 0) ndc_ledger(0, $club, 'club_fee', "game:$gid", "Club fee, game #$gid");
 		}
 	}
 	if ((int) $g['match_id']) {

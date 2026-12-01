@@ -16,7 +16,7 @@ const NDC_DEFAULT_SETTINGS = [
 	'free_until' => '2027-06-30',
 	'membership_ngn' => '5000',
 	'token_ngn' => '500',
-	'rake_pct' => '15',
+	'rake_pct' => '0',             // club fee on stakes (0 = the winner takes both stakes)
 	'cashout_fee_pct' => '15',     // service charge when tokens are refunded (cash-out)
 	'starter_tokens' => '3',
 	'exec_points' => '1000',

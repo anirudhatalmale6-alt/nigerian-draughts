@@ -178,7 +178,7 @@
 		view.innerHTML = `<div class="grid2">
 			<div class="card"><h2>Challenge a player</h2>
 				<div class="stack">
-					${cfg.money ? `<label>Stake <small>(tokens each; the winner gets ${100 - cfg.rake}% of both, the club keeps ${cfg.rake}%)</small><select id="stake">${[0, 1, 2, 5, 10, 20, 50].filter((n) => n <= cfg.maxStake).map((n) => `<option value="${n}">${n ? n + ' token' + (n > 1 ? 's' : '') : 'No stake (points only)'}</option>`).join('')}</select></label>` : '<p class="muted" style="margin:0">Games are for points. Every game counts for the leaderboard.</p>'}
+					${cfg.money ? `<label>Stake <small>(tokens each; ${cfg.rake > 0 ? `the winner gets ${100 - cfg.rake}% of both, the club keeps ${cfg.rake}%` : 'the winner takes both stakes'})</small><select id="stake">${[0, 1, 2, 5, 10, 20, 50].filter((n) => n <= cfg.maxStake).map((n) => `<option value="${n}">${n ? n + ' token' + (n > 1 ? 's' : '') : 'No stake (points only)'}</option>`).join('')}</select></label>` : '<p class="muted" style="margin:0">Games are for points. Every game counts for the leaderboard.</p>'}
 					<label>Room<select id="room"><option value="open">Open room</option><option value="executive">Executive room (${cfg.execPoints}+ points)</option></select></label>
 					<div class="row"><button class="primary" id="openCh">Post an open challenge</button><button id="linkCh">🔗 WhatsApp challenge link</button></div>
 					<p class="err" id="chErr"></p><p class="muted" id="freeLeft" style="margin:0"></p>

@@ -394,6 +394,18 @@ async function playGame(gid, players, opts = {}) {
 	await admin.post('resign', { id: r.data.game });
 	await admin.post('admin_settings', { max_live_games: '40', free_games_day: '5' });
 
+	// No club fee on stakes (rake 0): the winner takes both stakes, the club gets nothing, no zero fee row.
+	await admin.post('admin_settings', { rake_pct: '0', money_enabled: '1' });
+	const clubBefore = (await admin.get('admin_overview')).data.counts.clubTokens;
+	const p1Before = (await P1.get('wallet')).data.tokens;
+	r = await P1.post('challenge', { stake: 2 });
+	r = await P2.post('accept', { code: r.data.code });
+	await P2.post('resign', { id: r.data.game });
+	ok((await P1.get('wallet')).data.tokens === p1Before + 2, 'no club fee: the winner takes both stakes (+2 net)');
+	ok((await admin.get('admin_overview')).data.counts.clubTokens === clubBefore, 'no club fee: the club keeps nothing');
+	ok((await P1.get('me')).data.rake === 0, 'players are told there is no club fee');
+	await admin.post('admin_settings', { rake_pct: '15' });
+
 	// Gift prizes only (laptop, tablet, phone): 3rd-place match still played, winners get the gifts, no tax.
 	r = await admin.post('t_save', { name: 'Christmas Tournament', prize1Item: 'Brand new laptop', prize2Item: 'Brand new tablet', prize3Item: 'Android phone', maxPlayers: 4, clockSec: 600 });
 	const gt = r.data.id;
