@@ -102,7 +102,7 @@ async function playGame(gid, players, opts = {}) {
 
 	// Buying tokens: pending until the office approves.
 	r = await A.post('buy', { tokens: 10 });
-	ok(r.status === 200 && r.data.amount === 10000 && /^NDC-/.test(r.data.ref) && r.data.bank.includes('0123456789'), 'token order with reference and bank details');
+	ok(r.status === 200 && r.data.amount === 5000 && /^NDC-/.test(r.data.ref) && r.data.bank.includes('0123456789'), 'token order with reference and bank details');
 	r = await A.get('wallet');
 	ok(r.data.tokens === 3 && r.data.purchases[0].status === 'pending', 'tokens not added before approval');
 	const pay = (await admin.get('admin_payments')).data.purchases.find((p) => p.status === 'pending');
@@ -194,7 +194,7 @@ async function playGame(gid, players, opts = {}) {
 	const before = (await A.get('wallet')).data.tokens;
 	r = await A.post('cashout', { tokens: 2, bank: 'GTBank', account: '0123456789', accountName: 'Ade Test' });
 	ok(r.status === 200 && (await A.get('wallet')).data.tokens === before - 2, 'cash-out sets tokens aside');
-	ok(r.data.amount === 1700, 'refund less 15% processing charge (2 tokens = 2,000 -> 1,700 Naira)');
+	ok(r.data.amount === 850, 'refund less 15% processing charge (2 tokens = 1,000 -> 850 Naira)');
 	r = await A.post('cashout', { tokens: 999, bank: 'GTBank', account: '0123456789', accountName: 'Ade Test' });
 	ok(r.status === 422, 'cannot cash out more than the balance');
 	let co = (await admin.get('admin_payments')).data.cashouts.find((c) => c.status === 'pending');
