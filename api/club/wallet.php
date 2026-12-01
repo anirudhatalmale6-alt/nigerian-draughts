@@ -18,7 +18,7 @@ function ndc_act_wallet(): void {
 	$c->execute([$u['id']]);
 	ndc_json(200, [
 		'tokens' => ndc_balance((int) $u['id']), 'tokenNgn' => (int) ndc_setting('token_ngn'), 'money' => ndc_setting('money_enabled') === '1',
-		'bank' => ndc_setting('bank_details'), 'history' => $q->fetchAll(), 'purchases' => $p->fetchAll(), 'cashouts' => $c->fetchAll(),
+		'bank' => ndc_setting('bank_details'), 'cashoutFee' => (int) ndc_setting('cashout_fee_pct'), 'history' => $q->fetchAll(), 'purchases' => $p->fetchAll(), 'cashouts' => $c->fetchAll(),
 		'memberUntil' => $u['member_until'], 'member' => ndc_member_active($u), 'paidMembership' => ndc_setting('paid_membership') === '1',
 		'membershipNgn' => (int) ndc_setting('membership_ngn'),
 	]);
@@ -65,13 +65,15 @@ function ndc_act_cashout(array $in): void {
 	$db = ndc_club_db();
 	$db->beginTransaction();
 	if (ndc_balance((int) $u['id']) < $tokens) { $db->rollBack(); ndc_json(422, ['error' => 'You don\'t have that many tokens.']); }
-	$amount = $tokens * (int) ndc_setting('token_ngn');
+	// Refund value of the tokens, less the processing charge (15% by default, set in the admin page).
+	$gross = $tokens * (int) ndc_setting('token_ngn');
+	$amount = $gross - (int) round($gross * min(100, (int) ndc_setting('cashout_fee_pct')) / 100);
 	$db->prepare('INSERT INTO cashouts (user_id, tokens, amount_ngn, bank_name, account_no, account_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
 		->execute([$u['id'], $tokens, $amount, $bank, $acct, $name, time()]);
 	$cid = (int) $db->lastInsertId();
 	// The tokens are set aside at once, so they can't be staked while the request waits.
 	ndc_ledger((int) $u['id'], -$tokens, 'cashout', "cashout:$cid", 'Cash-out request #' . $cid);
 	$db->commit();
-	ndc_notify("Cash-out request #$cid: {$u['name']} - " . number_format($amount) . ' Naira', "{$u['name']} ({$u['email']}) asks to cash out $tokens tokens = " . number_format($amount) . " Naira.\nBank: $bank\nAccount: $acct ($name)\n\nPay it, then mark it paid in the admin page: " . ndc_site() . "/admin.html\n");
-	ndc_json(200, ['ok' => true, 'id' => $cid]);
+	ndc_notify("Cash-out request #$cid: {$u['name']} - " . number_format($amount) . ' Naira', "{$u['name']} ({$u['email']}) asks to cash out $tokens tokens: pay " . number_format($amount) . " Naira (after the " . ndc_setting('cashout_fee_pct') . "% processing charge).\nBank: $bank\nAccount: $acct ($name)\n\nPay it, then mark it paid in the admin page: " . ndc_site() . "/admin.html\n");
+	ndc_json(200, ['ok' => true, 'id' => $cid, 'amount' => $amount]);
 }

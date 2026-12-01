@@ -4,7 +4,7 @@
 declare(strict_types=1);
 
 const NDC_EDITABLE_SETTINGS = ['club_open', 'preview_code', 'money_enabled', 'paid_membership', 'free_until', 'membership_ngn', 'token_ngn',
-	'rake_pct', 'starter_tokens', 'exec_points', 'points_win', 'points_draw', 'points_loss', 'clock_sec', 'bank_details', 'max_stake'];
+	'rake_pct', 'cashout_fee_pct', 'starter_tokens', 'exec_points', 'points_win', 'points_draw', 'points_loss', 'clock_sec', 'bank_details', 'max_stake'];
 
 function ndc_act_admin_overview(): void {
 	ndc_require_admin();

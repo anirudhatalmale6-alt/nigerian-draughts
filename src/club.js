@@ -434,7 +434,7 @@
 				<p>Membership: ${w.member ? `<b class="good">active</b> until ${esc(fmtLongDate(w.memberUntil))}` : '<b class="bad">expired</b>'}</p>
 				${w.paidMembership && (!w.member || w.memberUntil < new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10)) ? `<button id="payMem">${w.member ? 'Renew' : 'Pay'} membership (${ngn(w.membershipNgn)} / year)</button>` : ''}
 				${w.money ? `<h3 style="margin-top:14px">Buy tokens</h3><form class="row" id="buyF"><input name="tokens" type="number" min="1" max="500" value="5" style="max-width:110px"><button class="primary">Get payment details</button></form><div id="buyOut"></div>
-				<h3 style="margin-top:18px">Cash out</h3><form class="stack" id="coF"><label>Tokens<input name="tokens" type="number" min="1" max="${w.tokens}" required></label>
+				<h3 style="margin-top:18px">Cash out</h3><p class="muted" style="margin:0">Refund of your tokens to your bank account, less a ${w.cashoutFee}% processing charge.</p><form class="stack" id="coF"><label>Tokens <small id="coAmt"></small><input name="tokens" type="number" min="1" max="${w.tokens}" required></label>
 				<label>Bank<input name="bank" required maxlength="60"></label><label>Account number<input name="account" required inputmode="numeric" maxlength="10" pattern="\\d{10}"></label>
 				<label>Account name<input name="accountName" required maxlength="80"></label><p class="err" id="coErr"></p><button>Request cash-out</button></form>`
 				: '<p class="notice">Buying tokens and cash-out will open soon. For now, games are for points.</p>'}
@@ -445,6 +445,7 @@
 		const bf = document.getElementById('buyF');
 		if (bf) bf.addEventListener('submit', async (e) => { e.preventDefault(); try { const r = await post('buy', { tokens: +e.target.tokens.value }); document.getElementById('buyOut').innerHTML = payBox(r); } catch (er) { toast(er.message); } });
 		const cf = document.getElementById('coF');
+		if (cf) cf.tokens.addEventListener('input', () => { const n = +cf.tokens.value || 0, g = n * w.tokenNgn; document.getElementById('coAmt').textContent = n ? `(you receive ${ngn(g - Math.round(g * w.cashoutFee / 100))})` : ''; });
 		if (cf) cf.addEventListener('submit', async (e) => { e.preventDefault(); try { await post('cashout', Object.fromEntries(new FormData(e.target))); toast('Cash-out requested ✔'); walletView(); } catch (er) { document.getElementById('coErr').textContent = er.message; } });
 		const pm = document.getElementById('payMem');
 		if (pm) pm.onclick = async () => { try { const r = await post('pay_membership'); pm.insertAdjacentHTML('afterend', payBox(r)); pm.remove(); } catch (er) { toast(er.message); } };

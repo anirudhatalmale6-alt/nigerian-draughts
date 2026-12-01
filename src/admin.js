@@ -45,6 +45,7 @@
 			<div class="card"><h2>Settings</h2><form class="stack" id="setF">
 				<div class="grid2"><label>Free membership until<input name="free_until" type="date" value="${esc(s.free_until)}"></label><label>Membership price (₦/year)<input name="membership_ngn" type="number" value="${esc(s.membership_ngn)}"></label>
 				<label>Token price (₦)<input name="token_ngn" type="number" value="${esc(s.token_ngn)}"></label><label>Club fee on stakes (%)<input name="rake_pct" type="number" value="${esc(s.rake_pct)}"></label>
+				<label>Cash-out processing charge (%)<input name="cashout_fee_pct" type="number" value="${esc(s.cashout_fee_pct)}"></label>
 				<label>Starter tokens for new members<input name="starter_tokens" type="number" value="${esc(s.starter_tokens)}"></label><label>Highest stake (tokens)<input name="max_stake" type="number" value="${esc(s.max_stake)}"></label>
 				<label>Executive room from (points)<input name="exec_points" type="number" value="${esc(s.exec_points)}"></label><label>Clock per player (seconds)<input name="clock_sec" type="number" value="${esc(s.clock_sec)}"></label>
 				<label>Points for a win<input name="points_win" type="number" value="${esc(s.points_win)}"></label><label>Points for a draw<input name="points_draw" type="number" value="${esc(s.points_draw)}"></label>
@@ -66,7 +67,7 @@
 			${r.purchases.map((p) => `<tr><td>${dt(p.created_at)}</td><td>${esc(p.name)}<br><small class="muted">${esc(p.email)}</small></td><td>${p.kind === 'membership' ? 'Membership (1 year)' : p.tokens + ' tokens'}</td><td>${ngn(p.amount_ngn)}</td><td><b>${esc(p.ref_code)}</b></td><td>${p.status}</td>
 				<td>${p.status === 'pending' ? `<div class="row"><button class="small primary" data-p="${p.id}" data-d="approve">Approve</button><button class="small danger" data-p="${p.id}" data-d="reject">Reject</button></div>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">None.</td></tr>'}</table></div></div>
 			<div class="card"><h2>Cash-out requests</h2><p class="muted" style="margin-top:0">Pay by bank transfer, then press "Paid". "Reject" gives the tokens back to the member.</p><div class="table-wrap"><table>
-			<tr><th>Date</th><th>Member</th><th>Tokens</th><th>Amount</th><th>Bank details</th><th>Status</th><th></th></tr>
+			<tr><th>Date</th><th>Member</th><th>Tokens</th><th>Amount to pay</th><th>Bank details</th><th>Status</th><th></th></tr>
 			${r.cashouts.map((c) => `<tr><td>${dt(c.created_at)}</td><td>${esc(c.name)}<br><small class="muted">${esc(c.email)}</small></td><td>${c.tokens}</td><td><b>${ngn(c.amount_ngn)}</b></td><td>${esc(c.bank_name)}<br>${esc(c.account_no)}<br>${esc(c.account_name)}</td><td>${c.status}${c.note ? '<br><small>' + esc(c.note) + '</small>' : ''}</td>
 				<td>${c.status === 'pending' ? `<div class="row"><button class="small primary" data-c="${c.id}" data-d="paid">Paid</button><button class="small danger" data-c="${c.id}" data-d="reject">Reject</button></div>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">None.</td></tr>'}</table></div></div>
 			<div class="card"><h2>Tournament prizes</h2><p class="muted" style="margin-top:0">Tax withheld from each prize. Download the report for your accountant: <a href="api/club.php?a=tax_report&month=${new Date().toISOString().slice(0, 7)}">this month (CSV)</a>.</p><div class="table-wrap"><table>

@@ -194,6 +194,7 @@ async function playGame(gid, players, opts = {}) {
 	const before = (await A.get('wallet')).data.tokens;
 	r = await A.post('cashout', { tokens: 2, bank: 'GTBank', account: '0123456789', accountName: 'Ade Test' });
 	ok(r.status === 200 && (await A.get('wallet')).data.tokens === before - 2, 'cash-out sets tokens aside');
+	ok(r.data.amount === 1700, 'refund less 15% processing charge (2 tokens = 2,000 -> 1,700 Naira)');
 	r = await A.post('cashout', { tokens: 999, bank: 'GTBank', account: '0123456789', accountName: 'Ade Test' });
 	ok(r.status === 422, 'cannot cash out more than the balance');
 	let co = (await admin.get('admin_payments')).data.cashouts.find((c) => c.status === 'pending');
