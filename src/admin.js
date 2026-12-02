@@ -25,7 +25,7 @@
 	async function show() {
 		view.onclick = null; view.onsubmit = null; view.onchange = null;
 		try { await ({ overview, payments, members, tournaments, games, stats, adverts, launch })[tab](); }
-		catch (e) { view.innerHTML = `<div class="card"><p class="bad">${esc(e.message)}</p>${/Admins only/.test(e.message) ? '<a href="club.html#login">Log in with your admin account</a>' : ''}</div>`; }
+		catch (e) { view.innerHTML = `<div class="card"><p class="bad">${esc(e.message)}</p>${/Admins only/.test(e.message) ? '<a href="./#login">Log in with your admin account</a>' : ''}</div>`; }
 	}
 
 	/* ---------- switches and settings ---------- */
@@ -175,7 +175,7 @@
 				<button class="primary">Save schedule</button></form></div>
 			<div class="card"><h2>${esc(r.tournament.name)}: matches</h2><p class="muted" style="margin-top:0">Assign an umpire to a match: the winner then goes through only after the umpire confirms. You can also confirm or correct a result here.</p><div class="table-wrap"><table>
 				<tr><th>Round</th><th>Players</th><th>Status</th><th>Umpire</th><th>Result</th></tr>
-				${r.matches.map((m) => `<tr><td>${m.slot >= 1000 ? '3rd place' : m.round}</td><td>${esc(m.p1?.name || 'bye')} vs ${esc(m.p2?.name || 'bye')}${m.game ? ` <a href="club.html#watch=${m.game}" target="_blank">watch</a>` : ''}</td><td>${m.status}</td>
+				${r.matches.map((m) => `<tr><td>${m.slot >= 1000 ? '3rd place' : m.round}</td><td>${esc(m.p1?.name || 'bye')} vs ${esc(m.p2?.name || 'bye')}${m.game ? ` <a href="./#watch=${m.game}" target="_blank">watch</a>` : ''}</td><td>${m.status}</td>
 					<td>${m.status === 'done' ? esc(m.umpire || '') : `<select data-ump="${m.id}"><option value="0">none</option>${umps.map((u) => `<option value="${u.id}" ${m.umpire === u.name ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>`}</td>
 					<td>${m.status === 'done' ? `<b>${esc((m.winner === m.p1?.id ? m.p1 : m.p2)?.name || '')}</b>` : m.p1 && m.p2 ? `<div class="row"><button class="small" data-win="${m.id}" data-u="${m.p1.id}">${esc(m.p1.name)} wins</button><button class="small" data-win="${m.id}" data-u="${m.p2.id}">${esc(m.p2.name)} wins</button></div>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Starts when you press Start.</td></tr>'}
 				</table></div><p class="muted">Players: ${r.players.map((p) => esc(p.name)).join(', ') || 'none yet'}</p></div>`;
@@ -196,7 +196,7 @@
 	async function games() {
 		const r = await get('admin_games');
 		view.innerHTML = `<div class="card"><h2>Recent games</h2><div class="table-wrap"><table><tr><th>#</th><th>White</th><th>Black</th><th>Status</th><th>Result</th><th>Stake</th><th>Started</th></tr>
-			${r.games.map((g) => `<tr><td><a href="club.html#watch=${g.id}" target="_blank">${g.id}</a></td><td>${esc(g.whiteName)}</td><td>${esc(g.blackName)}</td><td>${g.status}${+g.match_id ? ' · tournament' : ''}</td><td>${g.result ? (g.result === 'draw' ? 'draw' : (g.result === 'w' ? esc(g.whiteName) : esc(g.blackName)) + ' won') + ' (' + esc(g.reason) + ')' : ''}</td><td>${g.stake || ''}</td><td>${dt(g.created_at)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No games yet.</td></tr>'}</table></div></div>`;
+			${r.games.map((g) => `<tr><td><a href="./#watch=${g.id}" target="_blank">${g.id}</a></td><td>${esc(g.whiteName)}</td><td>${esc(g.blackName)}</td><td>${g.status}${+g.match_id ? ' · tournament' : ''}</td><td>${g.result ? (g.result === 'draw' ? 'draw' : (g.result === 'w' ? esc(g.whiteName) : esc(g.blackName)) + ' won') + ' (' + esc(g.reason) + ')' : ''}</td><td>${g.stake || ''}</td><td>${dt(g.created_at)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No games yet.</td></tr>'}</table></div></div>`;
 	}
 
 	/* ---------- statistics ---------- */
@@ -241,7 +241,7 @@
 	async function launch() {
 		const r = await get('admin_overview');
 		const s = r.settings;
-		const link = s.preview_code ? `${location.origin}/club.html?preview=${encodeURIComponent(s.preview_code)}` : '';
+		const link = s.preview_code ? `${location.origin}/?preview=${encodeURIComponent(s.preview_code)}` : '';
 		view.innerHTML = `<div class="grid2"><div class="card"><h2>1. Private test</h2><p class="muted" style="margin-top:0">While the club is closed, only people with this preview link can join and play. Send it to your testers.</p>
 				${link ? `<p><b>Preview link:</b><br><a href="${link}">${esc(link)}</a></p>` : '<p class="muted">No preview link yet.</p>'}
 				<button id="newCode">${link ? 'Make a new preview link (old one stops working)' : 'Create a preview link'}</button></div>

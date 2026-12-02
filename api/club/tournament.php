@@ -278,7 +278,7 @@ function ndc_t_notify_round(array $t, int $round, int $at): void {
 	$u = $db->query('SELECT id, name, email FROM users WHERE id IN (' . implode(',', array_map('intval', array_merge([0], $ids))) . ')')->fetchAll();
 	$users = array_column($u, null, 'id');
 	$when = ndc_t_label($at) . ' (Nigerian time)';
-	$link = ndc_site() . '/club.html#t=' . $t['id'];
+	$link = ndc_site() . '/#t=' . $t['id'];
 	foreach ($matches as $m) {
 		$db->prepare('UPDATE t_matches SET notified = 1 WHERE id = ?')->execute([$m['id']]);
 		$what = (int) $m['slot'] >= 1000 ? 'the match for 3rd place' : "round $round";
@@ -286,7 +286,7 @@ function ndc_t_notify_round(array $t, int $round, int $at): void {
 			if (!$me || empty($users[$me])) continue;
 			$name = $users[$me]['name'];
 			$body = $opp && !empty($users[$opp])
-				? "Hello $name,\n\n{$t['name']}: you play {$users[$opp]['name']} in $what on $when.\n\nBe online a few minutes before at:\n" . ndc_site() . "/club.html\nYour game opens by itself at that time. If you are not there, your clock runs and you lose the match.\n\nThe bracket: $link\n\nGood luck!\nNaija Draft Club\n"
+				? "Hello $name,\n\n{$t['name']}: you play {$users[$opp]['name']} in $what on $when.\n\nBe online a few minutes before at:\n" . ndc_site() . "/\nYour game opens by itself at that time. If you are not there, your clock runs and you lose the match.\n\nThe bracket: $link\n\nGood luck!\nNaija Draft Club\n"
 				: "Hello $name,\n\n{$t['name']}: you have no opponent in $what, so you go straight through to the next round. We'll email you your next match.\n\nThe bracket: $link\n\nNaija Draft Club\n";
 			ndc_mail_queue($users[$me]['email'], "{$t['name']}: your match on " . ndc_t_label($at), $body);
 		}

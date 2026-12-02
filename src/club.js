@@ -70,8 +70,7 @@
 			? link('#lobby', 'Lobby') + link('#live', 'Live now') + link('#tournaments', 'Tournaments') + link('#leaderboard', 'Leaders') + link('#wallet', 'Wallet') +
 				(me.role === 'umpire' || me.role === 'admin' ? link('#umpire', 'Umpire') : '') + (me.role === 'admin' ? '<a href="admin.html">Admin</a>' : '') +
 				link('#profile', `<span class="chip">${esc(me.name)} · <span class="tk">${me.tokens} 🪙</span></span>`)
-			: link('#live', 'Live now') + link('#tournaments', 'Tournaments') + link('#leaderboard', 'Leaders') + link('#login', 'Log in') + '<a href="#signup" class="btn-primary" style="border-radius:9px">Join</a>')
-			+ '<a href="./">vs Computer</a>';
+			: link('#lobby', 'Play') + link('#live', 'Live now') + link('#tournaments', 'Tournaments') + link('#leaderboard', 'Leaders') + '<a href="how-to-play.html">How to play</a>' + link('#login', 'Log in') + '<a href="#signup" class="btn-primary" style="border-radius:9px">Join free</a>');
 	}
 	async function refreshMe() {
 		const r = await get('me');
@@ -97,6 +96,7 @@
 			if (key === 'tournaments') return tournamentsView();
 			if (key === 'signup') return authView('signup');
 			if (key === 'forgot') return forgotView();
+			if (!me && (key === '' || key === 'lobby')) return lobbyView(); // visitors: the board against the computer
 			if (!me || key === 'login') return authView('login');
 			if (!cfg.open && !cfg.preview && me.role !== 'admin' && me.role !== 'umpire') return closedView();
 			if (key === 'game' && arg) return gameView(+arg, false);
@@ -177,7 +177,23 @@
 	async function lobbyView() {
 		// The board first, like the home page: a game against the computer starts straight away.
 		// The side panel: play a member (challenges), players waiting for an opponent, who is online.
-		view.innerHTML = `<div class="game lobby">
+		const memberCard = me ? `				<div class="card"><h3 style="margin-top:0">⚔️ Play a member</h3>
+					<div class="stack">
+						${cfg.money ? `<label>Play for tokens? <small>(both players put in the same number of tokens. ${cfg.rake > 0 ? `The winner gets ${100 - cfg.rake}% of them, the club keeps ${cfg.rake}%` : 'The winner takes all'}.)</small><select id="stake">${[0, 1, 2, 5, 10, 20, 50].filter((n) => n <= cfg.maxStake).map((n) => `<option value="${n}">${n ? n + ' token' + (n > 1 ? 's' : '') + ' each' : 'No, just for points'}</option>`).join('')}</select></label>` : ''}
+						<label>Room<select id="room"><option value="open">Open room</option><option value="executive">Executive room (${cfg.execPoints}+ points)</option></select></label>
+						<button class="primary" id="openCh">Post a challenge</button><button id="linkCh">🔗 Challenge a friend on WhatsApp</button>
+						<div id="myCh"></div><p class="err" id="chErr"></p><p class="muted" id="freeLeft" style="margin:0"></p>
+					</div>
+					<div id="resume"></div>
+					<div id="othersWrap" hidden><h3 style="margin-top:14px">Players waiting for an opponent</h3><div class="list" id="challenges"></div></div>
+					<h3 style="margin-top:14px">Online now</h3><div class="list" id="players"><p class="muted">Loading…</p></div>
+				</div>` : `
+				<div class="card"><h3 style="margin-top:0">⚔️ Play members live</h3>
+					<p style="margin:.2rem 0 .8rem">Join the club free to play members across Nigeria, enter tournaments and climb the leaderboard.</p>
+					<div class="row"><a class="btn-primary" href="#signup" style="padding:.6rem 1rem;border-radius:10px;text-decoration:none">Join free</a><a href="#login" style="padding:.6rem .4rem">Log in</a></div>
+				</div>`;
+		view.innerHTML = `${me ? '' : `<div class="welcome card"><b>Welcome to Naija Draft Club!</b> Play Nigerian draughts free against the computer right here, or join the club free to play members live from Lagos to Kano.</div>`}
+		<div class="game lobby">
 			<div class="board-col">
 				<div class="pbar" id="cpuTop"></div><div id="board" class="board"></div><div class="pbar" id="cpuBot"></div>
 			</div>
@@ -188,17 +204,8 @@
 					<select id="sideSel" aria-label="Colour"><option value="w">You play White</option><option value="b">You play Black</option></select></div>
 					<button class="primary" id="cpuNew" style="margin-top:10px;width:100%">New game</button>
 				</div>
-				<div class="card"><h3 style="margin-top:0">⚔️ Play a member</h3>
-					<div class="stack">
-						${cfg.money ? `<label>Play for tokens? <small>(both players put in the same number of tokens. ${cfg.rake > 0 ? `The winner gets ${100 - cfg.rake}% of them, the club keeps ${cfg.rake}%` : 'The winner takes all'}.)</small><select id="stake">${[0, 1, 2, 5, 10, 20, 50].filter((n) => n <= cfg.maxStake).map((n) => `<option value="${n}">${n ? n + ' token' + (n > 1 ? 's' : '') + ' each' : 'No, just for points'}</option>`).join('')}</select></label>` : ''}
-						<label>Room<select id="room"><option value="open">Open room</option><option value="executive">Executive room (${cfg.execPoints}+ points)</option></select></label>
-						<button class="primary" id="openCh">Post a challenge</button><button id="linkCh">🔗 Challenge a friend on WhatsApp</button>
-						<div id="myCh"></div><p class="err" id="chErr"></p><p class="muted" id="freeLeft" style="margin:0"></p>
-					</div>
-					<div id="resume"></div>
-					<div id="othersWrap" hidden><h3 style="margin-top:14px">Players waiting for an opponent</h3><div class="list" id="challenges"></div></div>
-					<h3 style="margin-top:14px">Online now</h3><div class="list" id="players"><p class="muted">Loading…</p></div>
-				</div>
+				<div id="tCard"></div>
+				${memberCard}
 			</aside></div>`;
 
 		/* --- game against the computer (runs in the browser, no server) --- */
@@ -278,6 +285,25 @@
 		sideEl.onchange = () => newCpuGame();
 		gameCtl = { stop() { cpu.req++; stopCount(); } }; // leaving the lobby: ignore a late computer reply, stop the countdown
 		newCpuGame();
+
+		/* --- the tournament now open (everyone sees it) --- */
+		get('tournaments').then((r) => {
+			const list = r.tournaments || [];
+			const t = list.find((x) => x.status === 'registration') || list.find((x) => x.status === 'running');
+			const el = document.getElementById('tCard'); if (!t || !el) return;
+			const action = t.joined ? '<p class="good" style="margin:0 0 .4rem"><b>✔ You are registered</b></p><a href="#t=' + t.id + '">See the tournament</a>'
+				: t.status !== 'registration' ? `<a href="#t=${t.id}">See the tournament</a>`
+				: me ? `<button class="primary" data-tjoin="${t.id}" style="width:100%">Register free</button>`
+				: `<a class="btn-primary" href="#signup" data-after="#t=${t.id}" style="display:block;text-align:center;padding:.6rem 1rem;border-radius:10px;text-decoration:none">Join the club free to register</a>`;
+			el.innerHTML = `<div class="card"><h3 style="margin-top:0">🏆 ${esc(t.name)}</h3>${prizeList(t) ? `<p class="prizes" style="margin:.2rem 0">${prizeList(t)}</p>` : ''}
+				<p class="muted tlines" style="margin:.3rem 0 .7rem"><span>${regLine(t)}</span>${playLine(t) ? `<span>${playLine(t)}</span>` : ''}<span>${t.entryTokens ? `Entry ${t.entryTokens} tokens` : 'Free entry'} · ${t.players}/${t.maxPlayers} players</span></p>${action}</div>`;
+			el.onclick = async (e) => {
+				const a = e.target.closest('[data-after]'); if (a) sessionStorage.setItem('ndc-after', a.dataset.after);
+				const b = e.target.closest('[data-tjoin]'); if (!b) return;
+				try { await post('t_join', { id: +b.dataset.tjoin }); toast('You are registered! ✔ We will email you your first match.'); location.hash = '#t=' + b.dataset.tjoin; } catch (er) { toast(er.message); }
+			};
+		}).catch(() => {});
+		if (!me) return; // visitors: the board, the tournament and "Join free"
 
 		/* --- play a member --- */
 		const opts = () => ({ stake: +(document.getElementById('stake')?.value || 0), room: document.getElementById('room').value });
@@ -546,6 +572,11 @@
 		const rname = (n) => { const left = Math.max(...Object.keys(rounds).map(Number)) - n; return left === 0 && t.status === 'finished' ? 'Final' : `Round ${n}`; };
 		view.innerHTML = `<div class="card"><h2>${esc(t.name)}</h2><p class="muted tlines" style="margin-top:0"><span>${regLine(t)}</span>${playLine(t) ? `<span>${playLine(t)}</span>` : ''}<span>${t.status === 'registration' ? '' : statusText(t) + ' · '}${t.entryTokens ? `Entry ${t.entryTokens} tokens` : 'Free entry'} · Knockout</span></p>${prizeList(t) ? `<p class="prizes">${prizeList(t)}</p>` : ''}
 			${myNext ? `<div class="notice">${myNext}</div>` : ''}
+			${t.status === 'registration' ? (me
+				? (r.players.some((p) => p.id === me.id)
+					? `<p class="good" style="margin:.2rem 0 .8rem"><b>✔ You are registered.</b> We will email you your first match when registration closes. <button class="small" data-tleave="${t.id}">Leave</button></p>`
+					: `<p style="margin:.2rem 0 .8rem"><button class="primary" data-tjoin="${t.id}">Register free</button></p>`)
+				: `<p style="margin:.2rem 0 .8rem"><a class="btn-primary" href="#signup" data-after="#t=${t.id}" style="display:inline-block;padding:.6rem 1rem;border-radius:10px;text-decoration:none">Join the club free to register</a> <a href="#login" data-after="#t=${t.id}">Log in</a></p>`) : ''}
 			${t.schedule.length ? `<details class="sched" ${t.status !== 'finished' ? 'open' : ''}><summary>Schedule (Nigerian time)</summary><ol class="plain">${t.schedule.map((s, i) => `<li class="${t.status === 'running' && t.round === s.round ? 'now' : ''}">${i + 1 === t.schedule.length ? 'Final and 3rd place' : i + 2 === t.schedule.length ? 'Semi-finals' : 'Round ' + s.round}: <b>${esc(s.label)}</b></li>`).join('')}</ol>${t.regClose && t.status === 'registration' ? `<small class="muted">When registration closes, the draw is made and every player gets an email with their opponent and time.</small>` : ''}</details>` : ''}
 			${r.winners.length ? `<h3>🏆 Winners</h3><div class="list">${r.winners.map((w) => `<div class="item"><b>${['🥇', '🥈', '🥉'][w.place - 1]} ${esc(w.player?.name)}</b><span>${w.item ? '🎁 ' + esc(w.item) + (w.prize ? ' + ' : '') : ''}${w.prize ? ngn(w.prize) : ''}${w.net !== undefined && w.prize ? ` <small class="muted">(after tax ${ngn(w.net)}${w.paid ? ', paid' : ''})</small>` : ''}${w.net !== undefined && !w.prize && w.paid ? ' <small class="muted">(given)</small>' : ''}</span></div>`).join('')}</div>` : ''}
 			${nRounds ? `<h3 style="margin-top:14px">Bracket</h3><div class="bracket">${Object.keys(rounds).map((n) => `<div class="round"><b class="muted">${rname(+n)}</b>${rounds[n].map((m) => `<div class="m">${m.slot >= 1000 ? '<small class="muted">3rd place</small>' : ''}
@@ -554,6 +585,15 @@
 				${m.status === 'playing' ? `<a href="#watch=${m.game}">▶ Watch live</a>` : m.status === 'awaiting' ? '<small class="muted">Umpire confirming…</small>' : ''}${m.umpire ? `<small class="muted">Umpire: ${esc(m.umpire)}</small>` : ''}</div>`).join('')}</div>`).join('')}</div>`
 				: `<h3>Players (${r.players.length})</h3><p>${r.players.map((p) => esc(p.name)).join(', ') || '<span class="muted">No one yet.</span>'}</p>`}
 		</div>`;
+		view.onclick = async (e) => {
+			const a = e.target.closest('[data-after]'); if (a) sessionStorage.setItem('ndc-after', a.dataset.after);
+			const b = e.target.closest('[data-tjoin],[data-tleave]'); if (!b) return;
+			try {
+				if (b.dataset.tjoin) { await post('t_join', { id: +b.dataset.tjoin }); toast('You are registered! ✔'); }
+				else { if (!confirm('Leave this tournament?')) return; await post('t_leave', { id: +b.dataset.tleave }); }
+				tournamentView(id);
+			} catch (er) { toast(er.message); }
+		};
 		if (t.status === 'running') timer = setTimeout(() => tournamentView(id), 10000);
 	}
 
@@ -608,9 +648,17 @@
 		const qs = new URLSearchParams(location.search);
 		try {
 			if (qs.get('preview')) { await post('preview', { code: qs.get('preview') }).catch(() => {}); history.replaceState(null, '', location.pathname + location.hash); }
-			if (qs.get('src')) { try { localStorage.setItem('ndc-src', qs.get('src')); } catch (e) { /* ignore */ } }
+			// Advert links (?src=code): remembered for sign-up and counted once per day on the statistics page.
+			const src = qs.get('src');
+			if (src && /^[a-z0-9_-]{1,40}$/i.test(src)) {
+				try {
+					localStorage.setItem('ndc-src', src.toLowerCase());
+					const k = 'ndc-visit-' + src + '-' + new Date().toISOString().slice(0, 10);
+					if (!localStorage.getItem(k)) { localStorage.setItem(k, '1'); post('visit', { src }).catch(() => {}); }
+				} catch (e) { /* private mode */ }
+			}
 			await refreshMe();
 		} catch (e) { view.innerHTML = `<div class="card"><p class="bad">${esc(e.message)}</p><button onclick="location.reload()">Try again</button></div>`; return; }
-		if (!location.hash) location.hash = me ? '#lobby' : '#signup'; else route();
+		if (!location.hash) location.hash = '#lobby'; else route();
 	})();
 })();

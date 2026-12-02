@@ -69,7 +69,7 @@ function ndc_act_challenge(array $in): void {
 	$code = substr(strtr(base64_encode(random_bytes(9)), '+/', 'xy'), 0, 10);
 	$db->prepare('INSERT INTO challenges (code, from_user, to_user, stake, clock_sec, room, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
 		->execute([$code, $u['id'], $to, $stake, (int) ndc_setting('clock_sec'), $room, time()]);
-	ndc_json(200, ['code' => $code, 'link' => ndc_site() . '/club.html#c=' . $code]);
+	ndc_json(200, ['code' => $code, 'link' => ndc_site() . '/#c=' . $code]);
 }
 
 function ndc_act_challenge_info(array $in): void {
