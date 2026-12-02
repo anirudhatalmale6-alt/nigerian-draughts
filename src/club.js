@@ -203,7 +203,8 @@
 
 		/* --- game against the computer (runs in the browser, no server) --- */
 		const LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard', 4: 'Master' };
-		const cpu = { state: null, side: 'w', level: 2, lastMove: null, ended: null, req: 0, thinking: false, tracked: false };
+		const cpu = { state: null, side: 'w', level: 2, lastMove: null, ended: null, req: 0, thinking: false, tracked: false, you: 0, them: 0, count: 0, timer: null };
+		const stopCount = () => { clearInterval(cpu.timer); cpu.timer = null; };
 		if (!cpuWorker) { try { cpuWorker = new Worker('src/ai-worker.js?v=4'); } catch (e) { cpuWorker = null; } }
 		const lvlEl = document.getElementById('lvl'), sideEl = document.getElementById('sideSel');
 		try { lvlEl.value = localStorage.getItem('ndc-lvl') || '2'; } catch (e) { /* private mode */ }
@@ -217,14 +218,21 @@
 				cpu.state = D.applyMove(cpu.state, move); cpu.lastMove = move; afterMove();
 			},
 		});
-		const setStat = (t, small) => { document.getElementById('cpuStat').innerHTML = t + (small ? `<small>${small}</small>` : ''); };
+		const setStat = (t, small) => {
+			const score = `<small>Match: <b>You ${cpu.you} – ${cpu.them} Computer</b></small>`;
+			document.getElementById('cpuStat').innerHTML = t + (small ? `<small>${small}</small>` : '') + score;
+		};
 		function draw() {
 			bv.set(cpu.state, { lastMove: cpu.lastMove, flipped: cpu.side === 'b', myColor: cpu.ended || cpu.thinking ? null : cpu.side });
 			const opp = cpu.side === 'w' ? 'b' : 'w';
 			const cnt = D.count(cpu.state.board), n = (c) => cnt[c];
 			document.getElementById('cpuTop').innerHTML = `<span class="nm"><span class="seed-ico ${opp}"></span>Computer <small>${LV[cpu.level]}</small></span><span>${n(opp)} seeds</span>`;
 			document.getElementById('cpuBot').innerHTML = `<span class="nm"><span class="seed-ico ${cpu.side}"></span>${esc(me ? me.name : 'You')}</span><span>${n(cpu.side)} seeds</span>`;
-			if (cpu.ended) setStat(cpu.ended === 'draw' ? 'Draw!' : cpu.ended === cpu.side ? 'You win! 🎉' : 'The computer wins.', 'Press "New game" to play again, or challenge a member.');
+			if (cpu.ended) {
+				const nextWhite = cpu.side === 'w' ? 'the computer takes White and starts' : 'you take White and start';
+				setStat(cpu.ended === 'draw' ? 'Draw!' : cpu.ended === cpu.side ? 'You win! 🎉' : 'The computer wins.',
+					`Next game: you switch sides, so ${nextWhite}.<span class="row" style="margin-top:8px">${cpu.timer ? `<button class="small primary" data-cpu="next">Start now (${cpu.count})</button><button class="small" data-cpu="stay">Stay on this board</button>` : '<button class="small primary" data-cpu="next">Next game</button>'}</span>`);
+			}
 			else if (cpu.thinking) setStat('The computer is thinking…');
 			else setStat(cpu.state.turn === cpu.side ? 'Your turn' : '…', cpu.state.turn === cpu.side ? 'Tap a seed, then the square to move to.' : '');
 		}
@@ -233,6 +241,10 @@
 			if (res) {
 				cpu.ended = res;
 				if (cpu.tracked) trackCpu(res === 'draw' ? 'draw' : res === cpu.side ? 'win' : 'loss');
+				if (res !== 'draw') { if (res === cpu.side) cpu.you++; else cpu.them++; }
+				// Like the home page: the next game starts by itself after 8 seconds, with sides swapped.
+				stopCount(); cpu.count = 8;
+				cpu.timer = setInterval(() => { cpu.count--; if (cpu.count <= 0) nextCpuGame(); else draw(); }, 1000);
 				Sound.play(res === cpu.side ? 'win' : res === 'draw' ? 'move' : 'lose');
 				draw(); return;
 			}
@@ -249,15 +261,22 @@
 			if (cpuWorker) { cpuWorker.onmessage = (e) => { if (e.data && e.data.id === id) finish(e.data.move); }; cpuWorker.postMessage({ state: snap, level: cpu.level, id }); }
 			else if (window.DraughtsAI) setTimeout(() => finish(window.DraughtsAI.chooseMove(snap, cpu.level)), 30);
 		}
-		function newCpuGame() {
+		function nextCpuGame() { stopCount(); sideEl.value = cpu.side === 'w' ? 'b' : 'w'; newCpuGame(true); }
+		function newCpuGame(keepMatch) {
+			stopCount(); if (keepMatch !== true) { cpu.you = 0; cpu.them = 0; }
 			cpu.req++; cpu.level = +lvlEl.value; cpu.side = sideEl.value; cpu.state = D.newGame(); cpu.lastMove = null; cpu.ended = null; cpu.thinking = false; cpu.tracked = false;
 			if (cpu.side === 'b') { cpu.tracked = true; trackCpu('start'); }
 			draw(); cpuTurn();
 		}
-		document.getElementById('cpuNew').onclick = newCpuGame;
+		document.getElementById('cpuNew').onclick = () => newCpuGame();
+		document.getElementById('cpuStat').onclick = (e) => {
+			const b = e.target.closest('[data-cpu]'); if (!b) return;
+			if (b.dataset.cpu === 'next') nextCpuGame();
+			if (b.dataset.cpu === 'stay') { stopCount(); draw(); }
+		};
 		lvlEl.onchange = () => { try { localStorage.setItem('ndc-lvl', lvlEl.value); } catch (e) { /* private mode */ } newCpuGame(); };
-		sideEl.onchange = newCpuGame;
-		gameCtl = { stop() { cpu.req++; } }; // leaving the lobby ignores a late computer reply
+		sideEl.onchange = () => newCpuGame();
+		gameCtl = { stop() { cpu.req++; stopCount(); } }; // leaving the lobby: ignore a late computer reply, stop the countdown
 		newCpuGame();
 
 		/* --- play a member --- */
