@@ -39,7 +39,7 @@ function ndc_act_signup(array $in): void {
 	$db->commit();
 	ndc_record_hit('signup');
 	ndc_start_session($uid);
-	ndc_mail_user($email, 'Welcome to Naija Draft Club!', "Hello $name,\n\nWelcome to Naija Draft Club! Your account is ready" . ($starter > 0 ? " and you have $starter free welcome tokens" : '') . ".\n\nPlay members across Nigeria: " . ndc_site() . "/\n\nGood luck,\nNaija Draft Club\n");
+	ndc_mail_user($email, 'Welcome to Naija Draft Club!', "Hello $name,\n\nWelcome to Naija Draft Club! Your account is ready" . ($starter > 0 ? " and you have $starter free welcome tokens" : '') . ".\n\nPlay members across Nigeria: " . ndc_site() . "/club.html\n\nGood luck,\nNaija Draft Club\n");
 	ndc_notify("New club member: $name" . ($city !== '' ? " ($city)" : ''), "A new member joined the club.\n\nName: $name\nEmail: $email\nCity: " . ($city ?: '-') . "\nHeard about us: " . ($heard ?: '-') . "\nAdvert link: " . ($src ?: '-') . "\n", $email);
 	ndc_act_me();
 }
@@ -90,7 +90,7 @@ function ndc_act_reset_request(array $in): void {
 	if ($u = $q->fetch()) {
 		$token = bin2hex(random_bytes(24));
 		ndc_club_db()->prepare('INSERT INTO resets (user_id, token_hash, expires) VALUES (?, ?, ?)')->execute([$u['id'], hash('sha256', $token), time() + 3600]);
-		ndc_mail_user($email, 'Reset your Naija Draft Club password', "Hello {$u['name']},\n\nTo choose a new password, open this link within 1 hour:\n" . ndc_site() . "/#reset=$token\n\nIf you didn't ask for this, you can ignore this email.\n\nNaija Draft Club\n");
+		ndc_mail_user($email, 'Reset your Naija Draft Club password', "Hello {$u['name']},\n\nTo choose a new password, open this link within 1 hour:\n" . ndc_site() . "/club.html#reset=$token\n\nIf you didn't ask for this, you can ignore this email.\n\nNaija Draft Club\n");
 		ndc_record_hit('reset');
 	}
 	// Same answer either way: the form never reveals who has an account.
@@ -126,7 +126,7 @@ function ndc_act_profile(array $in): void {
 	ndc_json(200, ['ok' => true]);
 }
 
-/** The tester opens ?preview=CODE (on the main page) once; the code is kept in a cookie. */
+/** The tester opens club.html?preview=CODE once; the code is kept in a cookie. */
 function ndc_act_preview(array $in): void {
 	$code = ndc_setting('preview_code');
 	if ($code === '' || !hash_equals($code, (string) ($in['code'] ?? ''))) ndc_json(403, ['error' => 'This preview link is not valid.']);

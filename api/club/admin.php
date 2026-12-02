@@ -293,7 +293,7 @@ function ndc_act_admin_launch_mail(): void {
 		$q = $db->prepare("SELECT 1 FROM mails WHERE to_email = ? AND kind = 'launch'");
 		$q->execute([$w['email']]);
 		if ($q->fetchColumn()) continue;
-		if (ndc_mail_user($w['email'], 'Naija Draft Club is open: come and play!', "Hello {$w['name']},\n\nThe wait is over: Naija Draft Club is open! Create your free account and play members across Nigeria, live.\n\n" . ndc_site() . "/\n\nSee you on the board,\nNaija Draft Club\n")) {
+		if (ndc_mail_user($w['email'], 'Naija Draft Club is open: come and play!', "Hello {$w['name']},\n\nThe wait is over: Naija Draft Club is open! Create your free account and play members across Nigeria, live.\n\n" . ndc_site() . "/club.html\n\nSee you on the board,\nNaija Draft Club\n")) {
 			$db->prepare("INSERT INTO mails (to_email, kind, sent_at) VALUES (?, 'launch', ?)")->execute([$w['email'], time()]);
 			$sent++;
 		}

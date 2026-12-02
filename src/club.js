@@ -12,7 +12,7 @@
 		'Hurry up, clock dey run! ⏰', 'I dey come for your king 👑', 'Thank you for the game 🙏', 'Rematch? 🔁', 'You sabi play!', 'Small small, I go win!'];
 	const EMOJI = ['😂', '🔥', '👑', '👏', '😮', '😎', '🙏', '💪'];
 
-	let me = null, cfg = {}, timer = null, gameCtl = null, cpuWorker = null;
+	let me = null, cfg = {}, timer = null, gameCtl = null;
 
 	/* ---------- helpers ---------- */
 	const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -67,10 +67,10 @@
 		const h = location.hash.split('=')[0] || '#lobby';
 		const link = (href, label) => `<a href="${href}" class="${h === href ? 'on' : ''}">${label}</a>`;
 		nav.innerHTML = (me
-			? link('#lobby', 'Lobby') + link('#live', 'Live now') + link('#tournaments', 'Tournaments') + link('#leaderboard', 'Leaders') + link('#wallet', 'Wallet') +
+			? '<a href="./">Lobby</a>' + link('#live', 'Live now') + link('#tournaments', 'Tournaments') + link('#leaderboard', 'Leaders') + link('#wallet', 'Wallet') +
 				(me.role === 'umpire' || me.role === 'admin' ? link('#umpire', 'Umpire') : '') + (me.role === 'admin' ? '<a href="admin.html">Admin</a>' : '') +
 				link('#profile', `<span class="chip">${esc(me.name)} · <span class="tk">${me.tokens} 🪙</span></span>`)
-			: link('#lobby', 'Play') + link('#live', 'Live now') + link('#tournaments', 'Tournaments') + link('#leaderboard', 'Leaders') + '<a href="how-to-play.html">How to play</a>' + link('#login', 'Log in') + '<a href="#signup" class="btn-primary" style="border-radius:9px">Join free</a>');
+			: '<a href="./">Play</a>' + link('#live', 'Live now') + link('#tournaments', 'Tournaments') + link('#leaderboard', 'Leaders') + '<a href="how-to-play.html">How to play</a>' + link('#login', 'Log in') + '<a href="#signup" class="btn-primary" style="border-radius:9px">Join free</a>');
 	}
 	async function refreshMe() {
 		const r = await get('me');
@@ -96,14 +96,15 @@
 			if (key === 'tournaments') return tournamentsView();
 			if (key === 'signup') return authView('signup');
 			if (key === 'forgot') return forgotView();
-			if (!me && (key === '' || key === 'lobby')) return lobbyView(); // visitors: the board against the computer
+			// The lobby is the home page (board + club cards): one lobby for everyone.
+			if (key === '' || key === 'lobby') { location.replace('./'); return; }
 			if (!me || key === 'login') return authView('login');
 			if (!cfg.open && !cfg.preview && me.role !== 'admin' && me.role !== 'umpire') return closedView();
 			if (key === 'game' && arg) return gameView(+arg, false);
 			if (key === 'wallet') return walletView();
 			if (key === 'profile') return profileView();
 			if (key === 'umpire') return umpireView();
-			return lobbyView();
+			location.replace('./');
 		} catch (e) {
 			view.innerHTML = `<div class="card"><p class="bad">${esc(e.message)}</p><button onclick="location.reload()">Try again</button></div>`;
 		}
@@ -174,188 +175,6 @@
 	}
 
 	/* ---------- lobby ---------- */
-	async function lobbyView() {
-		// The board first, like the home page: a game against the computer starts straight away.
-		// The side panel: play a member (challenges), players waiting for an opponent, who is online.
-		const memberCard = me ? `				<div class="card"><h3 style="margin-top:0">⚔️ Play a member</h3>
-					<div class="stack">
-						${cfg.money ? `<label>Play for tokens? <small>(both players put in the same number of tokens. ${cfg.rake > 0 ? `The winner gets ${100 - cfg.rake}% of them, the club keeps ${cfg.rake}%` : 'The winner takes all'}.)</small><select id="stake">${[0, 1, 2, 5, 10, 20, 50].filter((n) => n <= cfg.maxStake).map((n) => `<option value="${n}">${n ? n + ' token' + (n > 1 ? 's' : '') + ' each' : 'No, just for points'}</option>`).join('')}</select></label>` : ''}
-						<label>Room<select id="room"><option value="open">Open room</option><option value="executive">Executive room (${cfg.execPoints}+ points)</option></select></label>
-						<button class="primary" id="openCh">Post a challenge</button><button id="linkCh">🔗 Challenge a friend on WhatsApp</button>
-						<div id="myCh"></div><p class="err" id="chErr"></p><p class="muted" id="freeLeft" style="margin:0"></p>
-					</div>
-					<div id="resume"></div>
-					<div id="othersWrap" hidden><h3 style="margin-top:14px">Players waiting for an opponent</h3><div class="list" id="challenges"></div></div>
-					<h3 style="margin-top:14px">Online now</h3><div class="list" id="players"><p class="muted">Loading…</p></div>
-				</div>` : `
-				<div class="card"><h3 style="margin-top:0">⚔️ Play members live</h3>
-					<p style="margin:.2rem 0 .8rem">Join the club free to play members across Nigeria, enter tournaments and climb the leaderboard.</p>
-					<div class="row"><a class="btn-primary" href="#signup" style="padding:.6rem 1rem;border-radius:10px;text-decoration:none">Join free</a><a href="#login" style="padding:.6rem .4rem">Log in</a></div>
-				</div>`;
-		view.innerHTML = `${me ? '' : `<div class="welcome card"><b>Welcome to Naija Draft Club!</b> Play Nigerian draughts free against the computer right here, or join the club free to play members live from Lagos to Kano.</div>`}
-		<div class="game lobby">
-			<div class="board-col">
-				<div class="pbar" id="cpuTop"></div><div id="board" class="board"></div><div class="pbar" id="cpuBot"></div>
-			</div>
-			<aside class="side">
-				<div class="card"><h3 style="margin-top:0">🤖 Play the computer</h3>
-					<div class="gstatus" id="cpuStat"></div>
-					<div class="row" style="margin-top:10px"><select id="lvl" aria-label="Level"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option><option value="4">Master 🏆</option></select>
-					<select id="sideSel" aria-label="Colour"><option value="w">You play White</option><option value="b">You play Black</option></select></div>
-					<button class="primary" id="cpuNew" style="margin-top:10px;width:100%">New game</button>
-				</div>
-				<div id="tCard"></div>
-				${memberCard}
-			</aside></div>`;
-
-		/* --- game against the computer (runs in the browser, no server) --- */
-		const LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard', 4: 'Master' };
-		const cpu = { state: null, side: 'w', level: 2, lastMove: null, ended: null, req: 0, thinking: false, tracked: false, you: 0, them: 0, count: 0, timer: null };
-		const stopCount = () => { clearInterval(cpu.timer); cpu.timer = null; };
-		if (!cpuWorker) { try { cpuWorker = new Worker('src/ai-worker.js?v=4'); } catch (e) { cpuWorker = null; } }
-		const lvlEl = document.getElementById('lvl'), sideEl = document.getElementById('sideSel');
-		try { lvlEl.value = localStorage.getItem('ndc-lvl') || '2'; } catch (e) { /* private mode */ }
-		const trackCpu = (ev) => post('track', { ev, level: cpu.level }).catch(() => {});
-		const bv = window.BoardView(document.getElementById('board'), {
-			onStep: (m) => Sound.play(m.captures.length ? 'capture' : 'move'),
-			onRender: (info) => { if (!cpu.ended && !cpu.thinking && info.selecting) setStat('Keep jumping! Tap the next glowing square.'); },
-			onMove: (move) => {
-				if (!cpu.tracked) { cpu.tracked = true; trackCpu('start'); }
-				Sound.play(move.captures.length ? 'capture' : 'move');
-				cpu.state = D.applyMove(cpu.state, move); cpu.lastMove = move; afterMove();
-			},
-		});
-		const setStat = (t, small) => {
-			const score = `<small>Match: <b>You ${cpu.you} – ${cpu.them} Computer</b></small>`;
-			document.getElementById('cpuStat').innerHTML = t + (small ? `<small>${small}</small>` : '') + score;
-		};
-		function draw() {
-			bv.set(cpu.state, { lastMove: cpu.lastMove, flipped: cpu.side === 'b', myColor: cpu.ended || cpu.thinking ? null : cpu.side });
-			const opp = cpu.side === 'w' ? 'b' : 'w';
-			const cnt = D.count(cpu.state.board), n = (c) => cnt[c];
-			document.getElementById('cpuTop').innerHTML = `<span class="nm"><span class="seed-ico ${opp}"></span>Computer <small>${LV[cpu.level]}</small></span><span>${n(opp)} seeds</span>`;
-			document.getElementById('cpuBot').innerHTML = `<span class="nm"><span class="seed-ico ${cpu.side}"></span>${esc(me ? me.name : 'You')}</span><span>${n(cpu.side)} seeds</span>`;
-			if (cpu.ended) {
-				const nextWhite = cpu.side === 'w' ? 'the computer takes White and starts' : 'you take White and start';
-				setStat(cpu.ended === 'draw' ? 'Draw!' : cpu.ended === cpu.side ? 'You win! 🎉' : 'The computer wins.',
-					`Next game: you switch sides, so ${nextWhite}.<span class="row" style="margin-top:8px">${cpu.timer ? `<button class="small primary" data-cpu="next">Start now (${cpu.count})</button><button class="small" data-cpu="stay">Stay on this board</button>` : '<button class="small primary" data-cpu="next">Next game</button>'}</span>`);
-			}
-			else if (cpu.thinking) setStat('The computer is thinking…');
-			else setStat(cpu.state.turn === cpu.side ? 'Your turn' : '…', cpu.state.turn === cpu.side ? 'Tap a seed, then the square to move to.' : '');
-		}
-		function afterMove() {
-			const res = D.result(cpu.state);
-			if (res) {
-				cpu.ended = res;
-				if (cpu.tracked) trackCpu(res === 'draw' ? 'draw' : res === cpu.side ? 'win' : 'loss');
-				if (res !== 'draw') { if (res === cpu.side) cpu.you++; else cpu.them++; }
-				// Like the home page: the next game starts by itself after 8 seconds, with sides swapped.
-				stopCount(); cpu.count = 8;
-				cpu.timer = setInterval(() => { cpu.count--; if (cpu.count <= 0) nextCpuGame(); else draw(); }, 1000);
-				Sound.play(res === cpu.side ? 'win' : res === 'draw' ? 'move' : 'lose');
-				draw(); return;
-			}
-			draw(); cpuTurn();
-		}
-		function cpuTurn() {
-			if (cpu.ended || cpu.state.turn === cpu.side) return;
-			cpu.thinking = true; draw();
-			const id = ++cpu.req, snap = cpu.state;
-			const finish = (move) => {
-				if (id !== cpu.req || cpu.state !== snap) return; // reply for an older position
-				bv.animate(move, () => { if (id !== cpu.req) return; cpu.thinking = false; cpu.state = D.applyMove(cpu.state, move); cpu.lastMove = move; afterMove(); });
-			};
-			if (cpuWorker) { cpuWorker.onmessage = (e) => { if (e.data && e.data.id === id) finish(e.data.move); }; cpuWorker.postMessage({ state: snap, level: cpu.level, id }); }
-			else if (window.DraughtsAI) setTimeout(() => finish(window.DraughtsAI.chooseMove(snap, cpu.level)), 30);
-		}
-		function nextCpuGame() { stopCount(); sideEl.value = cpu.side === 'w' ? 'b' : 'w'; newCpuGame(true); }
-		function newCpuGame(keepMatch) {
-			stopCount(); if (keepMatch !== true) { cpu.you = 0; cpu.them = 0; }
-			cpu.req++; cpu.level = +lvlEl.value; cpu.side = sideEl.value; cpu.state = D.newGame(); cpu.lastMove = null; cpu.ended = null; cpu.thinking = false; cpu.tracked = false;
-			if (cpu.side === 'b') { cpu.tracked = true; trackCpu('start'); }
-			draw(); cpuTurn();
-		}
-		document.getElementById('cpuNew').onclick = () => newCpuGame();
-		document.getElementById('cpuStat').onclick = (e) => {
-			const b = e.target.closest('[data-cpu]'); if (!b) return;
-			if (b.dataset.cpu === 'next') nextCpuGame();
-			if (b.dataset.cpu === 'stay') { stopCount(); draw(); }
-		};
-		lvlEl.onchange = () => { try { localStorage.setItem('ndc-lvl', lvlEl.value); } catch (e) { /* private mode */ } newCpuGame(); };
-		sideEl.onchange = () => newCpuGame();
-		gameCtl = { stop() { cpu.req++; stopCount(); } }; // leaving the lobby: ignore a late computer reply, stop the countdown
-		newCpuGame();
-
-		/* --- the tournament now open (everyone sees it) --- */
-		get('tournaments').then((r) => {
-			const list = r.tournaments || [];
-			const t = list.find((x) => x.status === 'registration') || list.find((x) => x.status === 'running');
-			const el = document.getElementById('tCard'); if (!t || !el) return;
-			const action = t.joined ? '<p class="good" style="margin:0 0 .4rem"><b>✔ You are registered</b></p><a href="#t=' + t.id + '">See the tournament</a>'
-				: t.status !== 'registration' ? `<a href="#t=${t.id}">See the tournament</a>`
-				: me ? `<button class="primary" data-tjoin="${t.id}" style="width:100%">Register free</button>`
-				: `<a class="btn-primary" href="#signup" data-after="#t=${t.id}" style="display:block;text-align:center;padding:.6rem 1rem;border-radius:10px;text-decoration:none">Join the club free to register</a>`;
-			el.innerHTML = `<div class="card"><h3 style="margin-top:0">🏆 ${esc(t.name)}</h3>${prizeList(t) ? `<p class="prizes" style="margin:.2rem 0">${prizeList(t)}</p>` : ''}
-				<p class="muted tlines" style="margin:.3rem 0 .7rem"><span>${regLine(t)}</span>${playLine(t) ? `<span>${playLine(t)}</span>` : ''}<span>${t.entryTokens ? `Entry ${t.entryTokens} tokens` : 'Free entry'} · ${t.players}/${t.maxPlayers} players</span></p>${action}</div>`;
-			el.onclick = async (e) => {
-				const a = e.target.closest('[data-after]'); if (a) sessionStorage.setItem('ndc-after', a.dataset.after);
-				const b = e.target.closest('[data-tjoin]'); if (!b) return;
-				try { await post('t_join', { id: +b.dataset.tjoin }); toast('You are registered! ✔ We will email you your first match.'); location.hash = '#t=' + b.dataset.tjoin; } catch (er) { toast(er.message); }
-			};
-		}).catch(() => {});
-		if (!me) return; // visitors: the board, the tournament and "Join free"
-
-		/* --- play a member --- */
-		const opts = () => ({ stake: +(document.getElementById('stake')?.value || 0), room: document.getElementById('room').value });
-		const err = (m) => { document.getElementById('chErr').textContent = m; };
-		document.getElementById('openCh').onclick = async () => { err(''); try { await post('challenge', opts()); toast('Challenge posted. Waiting for a player…'); poll(); } catch (e) { err(e.message); } };
-		document.getElementById('linkCh').onclick = async () => {
-			err('');
-			try {
-				const r = await post('challenge', opts());
-				const text = `I challenge you to a game of Nigerian draughts on Naija Draft Club! ${opts().stake ? `Stake: ${opts().stake} tokens. ` : ''}Tap to play 👉 ${r.link}`;
-				window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
-				poll();
-			} catch (e) { err(e.message); }
-		};
-		let seen = new Set();
-		async function poll() {
-			try {
-				const r = await get('lobby');
-				if (me) { me.tokens = r.tokens; drawNav(); }
-				if (r.myGame) {
-					if (location.hash === '#lobby' || location.hash === '') { location.hash = '#game=' + r.myGame; return; }
-				}
-				document.getElementById('resume').innerHTML = '';
-				document.getElementById('freeLeft').innerHTML = r.freeLeft === null || r.freeLeft === undefined ? '' : `Free games left today: <b class="${r.freeLeft ? 'good' : 'bad'}">${r.freeLeft} of ${r.freeDay}</b>${cfg.money ? '. Games for tokens: no limit.' : ''}`;
-				// Your own challenge: one line with Cancel (not repeated in a list).
-				const mine = r.challenges.filter((c) => c.mine);
-				document.getElementById('myCh').innerHTML = mine.map((c) => `<div class="notice row" style="justify-content:space-between">⏳ Your challenge is posted${c.stake ? ` (${c.stake} token${c.stake > 1 ? 's' : ''} each)` : ''}. Waiting for an opponent… <button class="small danger" data-cancel="${c.code}">Cancel</button></div>`).join('');
-				// Other players' challenges: only shown when there are some.
-				const others = r.challenges.filter((c) => !c.mine);
-				document.getElementById('othersWrap').hidden = !others.length;
-				document.getElementById('challenges').innerHTML = others.map((c) => `<div class="item"><div class="who"><b>${esc(c.from.name)}${c.toMe ? ' <span class="badge">to you</span>' : ''}</b>
-					<small>${c.stake ? c.stake + ' tokens each' : 'For points'} · ${c.room === 'executive' ? 'Executive room' : 'Open room'} · ${Math.round(c.clock / 60)} min</small></div>
-					<button class="small primary" data-accept="${c.code}">Play</button></div>`).join('');
-				document.getElementById('players').innerHTML = r.players.length ? r.players.map((p) => `<div class="item"><div class="who"><b><span class="dot ${p.playing ? 'busy' : ''}"></span>${esc(p.name)}</b><small>${esc(p.city || '')} · ${p.points} pts · ${p.wins}W ${p.losses}L ${p.draws}D${p.playing ? ' · playing' : ''}</small></div>
-					${p.playing ? '' : `<button class="small" data-ch="${p.id}">Challenge</button>`}</div>`).join('') : '<p class="muted">No one else is online right now. Post a challenge or invite a friend on WhatsApp.</p>';
-				others.filter((c) => c.toMe && !seen.has(c.code)).forEach((c) => { seen.add(c.code); Sound.play('ping'); toast(`${c.from.name} challenges you!`); });
-			} catch (e) { if (e.status === 403 && e.data && e.data.closed) return closedView(); }
-			timer = setTimeout(poll, 3000);
-		}
-		view.onclick = async (e) => {
-			const t = e.target.closest('button'); if (!t || !t.dataset) return;
-			if (!t.dataset.ch && !t.dataset.cancel && !t.dataset.accept) return;
-			try {
-				if (t.dataset.ch) { await post('challenge', { ...opts(), to: +t.dataset.ch }); toast('Challenge sent!'); }
-				if (t.dataset.cancel) await post('cancel_challenge', { code: t.dataset.cancel });
-				if (t.dataset.accept) { const r = await post('accept', { code: t.dataset.accept }); location.hash = '#game=' + r.game; return; }
-				clearTimeout(timer); poll();
-			} catch (er) { toast(er.message); }
-		};
-		poll();
-	}
-
 	async function challengeLink(code) {
 		const c = await get('challenge_info', { code });
 		if (c.game) { location.hash = '#watch=' + c.game; return; }
