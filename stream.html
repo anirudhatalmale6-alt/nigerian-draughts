@@ -90,7 +90,8 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 			const t = r.tournament, cur = r.matches.filter((m) => m.round === t.round);
 			const playing = cur.filter((m) => m.status === 'playing' && m.game);
 			tInfo = { name: t.name, status: t.status, round: t.round, roundName: playing.length ? roundName(t, t.round, Math.max(...playing.map((m) => m.slot))) : roundName(t, t.round, 0),
-				done: cur.filter((m) => m.status === 'done' && m.p1 && m.p2).length, total: cur.filter((m) => m.p1 && m.p2).length, winners: r.winners || [] };
+				done: cur.filter((m) => m.status === 'done' && m.p1 && m.p2).length, total: cur.filter((m) => m.p1 && m.p2).length, winners: r.winners || [],
+				starts: t.schedule && t.schedule[0] ? t.schedule[0].label : '', players: (r.players || []).length };
 			// Final first, then the 3rd-place match, then the others.
 			playing.sort((a, b) => (a.slot >= 1000) - (b.slot >= 1000) || a.slot - b.slot);
 			return playing.map((m) => m.game);
@@ -101,8 +102,9 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 	function eventLine() {
 		const ev = document.getElementById('event'), tk = document.getElementById('ticker');
 		if (!tInfo) { if (ev) ev.hidden = true; return; }
-		if (ev) { ev.hidden = false; ev.innerHTML = `${esc(tInfo.name)} · <b>${esc(tInfo.status === 'finished' ? 'Finished' : tInfo.roundName)}</b>`; }
+		if (ev) { ev.hidden = false; ev.innerHTML = `${esc(tInfo.name)} · <b>${esc(tInfo.status === 'finished' ? 'Finished' : tInfo.status === 'registration' ? (tInfo.starts ? 'Starts ' + tInfo.starts : 'Registration open') : tInfo.roundName)}</b>`; }
 		if (tk) tk.textContent = tInfo.status === 'finished' ? (tInfo.winners[0] && tInfo.winners[0].player ? `Champion: ${tInfo.winners[0].player.name} 🏆` : '')
+			: tInfo.status === 'registration' ? `${tInfo.players} players registered · Register free at naijadraftclub.com`
 			: tInfo.total ? `${tInfo.done} of ${tInfo.total} games finished in this round` : '';
 	}
 
