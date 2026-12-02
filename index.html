@@ -74,25 +74,6 @@ details ul { padding-left: 18px; margin: 8px 0 0; }
 .thinking { animation: pulse 1s infinite; } @keyframes pulse { 50% { opacity: .5; } }
 footer { color: var(--muted); font-size: .8rem; padding: 0 16px 24px; text-align: center; }
 @media (max-width: 860px) { main { grid-template-columns: 1fr; } .board-wrap { max-width: 640px; } }
-/* Club cards under the side panel (tournament, play a member) */
-.side-col { display: grid; gap: 14px; align-content: start; min-width: 0; }
-.club-cards { display: grid; gap: 14px; }
-.club-cards:empty { display: none; }
-.hc-card { background: var(--panel); border-radius: 14px; padding: 16px; display: grid; gap: 10px; }
-.hc-card h3 { margin: 0; font-size: 1.05rem; } .hc-card h4 { margin: 6px 0 0; font-size: .92rem; }
-.hc-card a { color: var(--accent); font-weight: 700; } .hc-card a.share { color: #fff; text-decoration: none; }
-.hc-prizes { margin: 0; font-weight: 800; color: var(--accent); font-size: .92rem; }
-.hc-lines { margin: 0; display: grid; gap: 4px; font-size: .86rem; color: var(--muted); } .hc-lines b { color: var(--ink); }
-.hc-full { width: 100%; box-sizing: border-box; text-align: center; } .hc-btn { display: block; padding: .65rem .8rem; border-radius: 10px; text-decoration: none; color: #1d1405 !important; }
-.hc-good { margin: 0; color: #7fd89a; font-size: .9rem; }
-.hc-muted { margin: 0; color: var(--muted); font-size: .85rem; } .hc-err { margin: 0; color: #ff8a80; font-size: .85rem; min-height: 0; } .hc-err:empty { display: none; }
-.hc-mine { background: rgba(242,179,61,.12); border: 1px solid rgba(242,179,61,.35); border-radius: 10px; padding: 8px 10px; font-size: .86rem; display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-.hc-mine button { padding: .35rem .6rem; font-size: .8rem; }
-.hc-list { display: grid; gap: 6px; }
-.hc-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(0,0,0,.2); border-radius: 10px; padding: 8px 10px; }
-.hc-item span { display: grid; min-width: 0; } .hc-item small { color: var(--muted); font-size: .78rem; } .hc-item em { color: var(--accent); font-style: normal; font-size: .75rem; }
-.hc-item button { padding: .4rem .7rem; font-size: .82rem; flex: none; } .hc-item .hc-go { background: var(--accent); color: #1d1405; }
-.hc-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #0d2418; color: var(--ink); border: 1px solid rgba(242,179,61,.5); border-radius: 12px; padding: 10px 16px; font-weight: 700; z-index: 99; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 @media (max-width: 480px) { .board { border-width: 6px; } header { padding-top: 12px; } }
 
 /* ---------- Club: header, welcome, forms, sharing ---------- */
@@ -102,6 +83,12 @@ a { color: var(--accent); }
 .topnav { display: flex; align-items: center; gap: 10px; }
 .topnav a { color: var(--ink); font-weight: 700; font-size: .9rem; text-decoration: none; padding: .45rem .3rem; }
 .topnav a:hover { color: var(--accent); }
+.cta-pair { display: inline-flex; gap: 8px; }
+.topnav a.join-btn.hl { color: #1d1405; background: var(--accent); border-radius: 10px; padding: .55rem .9rem; font-weight: 800; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.topnav a.join-btn.hl:hover { filter: brightness(1.08); color: #1d1405; }
+.live-dot { width: 9px; height: 9px; border-radius: 50%; background: #e53935; box-shadow: 0 0 0 0 rgba(229,57,53,.6); animation: livepulse 1.6s infinite; }
+@keyframes livepulse { 0% { box-shadow: 0 0 0 0 rgba(229,57,53,.6); } 70% { box-shadow: 0 0 0 7px rgba(229,57,53,0); } 100% { box-shadow: 0 0 0 0 rgba(229,57,53,0); } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
 .icon-btn { padding: .45rem .6rem; font-size: 1rem; line-height: 1; }
 .join-btn { background: var(--accent); color: #1d1405; font-weight: 800; }
 .join-btn.big { padding: .75rem 1.2rem; font-size: 1rem; }
@@ -155,18 +142,19 @@ footer a { color: var(--accent); }
 <header>
 	<a class="brand" href="./"><img src="assets/logo.svg" alt="" width="46" height="46"><div><h1>Naija <span>Draft Club</span></h1><p class="tag">Nigerian draughts · 10×10 · 20 seeds · flying kings</p></div></a>
 	<nav class="topnav">
+		<a href="club.html#tournaments">Tournaments</a>
+		<a href="club.html#leaderboard">Leaders</a>
 		<a href="how-to-play.html">How to play</a>
+		<span id="navExtra"></span>
 		<button id="sound" class="icon-btn" type="button" aria-pressed="true" title="Sound on/off">🔊</button>
-		<button class="join-btn" type="button" data-open="join">Join the club</button>
+		<span class="cta-pair">
+			<a class="join-btn hl" href="club.html#live"><span class="live-dot" aria-hidden="true"></span>Live now</a>
+			<a class="join-btn hl" id="playMembers" href="club.html#signup">Play members live</a>
+		</span>
 	</nav>
 </header>
-<section class="welcome">
-	<p id="welcomeText"><b>Welcome to Naija Draft Club!</b> Play Nigerian draughts free against the computer. Coming soon: play club members from Lagos to Kano, climb the rankings and reach the <b>Executive room</b> for the best players.</p>
-	<div class="welcome-cta"><button class="join-btn big" type="button" data-open="join">Join the waiting list</button><span id="waiting" class="waiting">Be one of the first members</span></div>
-</section>
 <main>
 	<div class="board-wrap"><div id="board" class="board" aria-label="Draughts board"></div></div>
-	<div class="side-col">
 	<aside class="panel">
 		<div id="status" class="status">White to play</div>
 		<div class="score"><div>White<b id="cw">20</b></div><div>Black<b id="cb">20</b></div></div>
@@ -206,8 +194,6 @@ footer a { color: var(--accent); }
 			<p><a href="how-to-play.html">Full rules with pictures →</a></p>
 		</details>
 	</aside>
-	<div id="clubCards" class="club-cards"></div>
-	</div>
 </main>
 <p id="offline" class="offline" aria-live="polite"></p>
 <footer>Naija Draft Club · <span id="footTest">test version: </span>tell us what you think with <a href="#" data-open="feedback">Send feedback</a> · <a href="how-to-play.html">How to play</a> · <a class="yt" href="https://www.youtube.com/@Naijadraftclub" target="_blank" rel="noopener" aria-label="Naija Draft Club on YouTube"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#ff0000" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8z"/><path fill="#fff" d="M9.6 15.6 15.8 12 9.6 8.4z"/></svg>YouTube</a> · <a class="yt" href="https://www.tiktok.com/@naijadraftclub" target="_blank" rel="noopener" aria-label="Naija Draft Club on TikTok"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#000"/><path fill="#25f4ee" d="M10.2 10.3v-1a4.6 4.6 0 1 0 3.3 4.4V8.6a5.9 5.9 0 0 0 3.5 1.1V8.1a3.6 3.6 0 0 1-2.8-1.6 3.5 3.5 0 0 1-.6-1.6h-1.7v8.8a1.9 1.9 0 1 1-1.7-1.9z" transform="translate(-.6 .6)"/><path fill="#fe2c55" d="M10.2 10.3v-1a4.6 4.6 0 1 0 3.3 4.4V8.6a5.9 5.9 0 0 0 3.5 1.1V8.1a3.6 3.6 0 0 1-2.8-1.6 3.5 3.5 0 0 1-.6-1.6h-1.7v8.8a1.9 1.9 0 1 1-1.7-1.9z" transform="translate(.6 -.4)"/><path fill="#fff" d="M10.2 10.3v-1a4.6 4.6 0 1 0 3.3 4.4V8.6a5.9 5.9 0 0 0 3.5 1.1V8.1a3.6 3.6 0 0 1-2.8-1.6 3.5 3.5 0 0 1-.6-1.6h-1.7v8.8a1.9 1.9 0 1 1-1.7-1.9z"/></svg>TikTok</a></footer>
@@ -592,8 +578,6 @@ footer a { color: var(--accent); }
 			a.style.textDecoration = 'none'; a.style.display = 'inline-block'; a.style.borderRadius = '10px'; a.style.padding = b.classList.contains('big') ? '.75rem 1.2rem' : '.6rem .8rem';
 			b.replaceWith(a);
 		});
-		const how = document.querySelector('.topnav a[href="how-to-play.html"]');
-		if (how) how.insertAdjacentHTML('beforebegin', '<a href="club.html#live">Live now</a>');
 		// The club is open: the welcome text no longer says "coming soon".
 		const wt = document.getElementById('welcomeText');
 		if (wt && c.open) wt.innerHTML = '<b>Welcome to Naija Draft Club!</b> Play Nigerian draughts free against the computer, or join the club to play members live from Lagos to Kano, climb the rankings, enter tournaments and reach the <b>Executive room</b> for the best players.';
@@ -667,6 +651,6 @@ footer a { color: var(--accent); }
 	}
 })();
 </script>
-<script src="src/home-club.js?v=1"></script>
+<script src="src/home-club.js?v=2"></script>
 </body>
 </html>

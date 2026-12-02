@@ -121,3 +121,5 @@ th { color: var(--muted); font-weight: 700; }
 .sched ol.plain { list-style: none; padding-left: 0; }
 .tlines { display: grid; gap: .25rem; } .tlines b, .item .who .tlines b { display: inline; color: var(--ink); }
 .welcome { margin-bottom: 14px; line-height: 1.5; } .welcome b { color: var(--accent); }
+.side-stack { display: grid; gap: 18px; align-content: start; }
+.online-list { max-height: 520px; overflow-y: auto; padding-right: 2px; }
