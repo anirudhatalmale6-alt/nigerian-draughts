@@ -10,7 +10,11 @@
 <link rel="stylesheet" href="src/club.css?v=12">
 <style>
 /* Stream mode: add this page to OBS / TikTok LIVE Studio as a browser source.
-   ?id=GAME  &layout=wide (16:9, default) or tall (9:16)  &banner=Your text */
+   ?id=GAME       one game
+   ?t=TOURNAMENT  follows the tournament's live games (switches when a game ends; &rotate=SECONDS to switch more often)
+   ?live=1        follows any live game in the club
+   &grid=4        four games at once (with ?t= or ?live=1)
+   &layout=wide (16:9, default) or tall (9:16)   &banner=Your text */
 html, body { height: 100%; overflow: hidden; }
 body { display: grid; place-items: center; background: radial-gradient(circle at 30% 20%, #1c4d35, #0b1f15 70%); }
 .stage { display: grid; gap: 2vmin; padding: 2vmin; width: 100vw; height: 100vh; }
@@ -26,6 +30,19 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 .banner { background: var(--accent); color: #1d1405; font-weight: 800; font-size: 3vmin; border-radius: 2vmin; padding: 1.4vmin 2.4vmin; text-align: center; }
 .tall .p { width: 94vw; }
 .seed.king::after { font-size: 4.4vmin; }
+
+.event { font-size: 2.8vmin; font-weight: 800; color: var(--ink); } .event b { color: var(--accent); }
+.ticker { font-size: 2.4vmin; color: var(--muted); text-align: center; min-height: 3vmin; }
+/* Grid of 4 games */
+.gridwrap { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6vmin; }
+.wide .gridwrap { width: 80vh; } .tall .gridwrap { width: 96vw; }
+.mini { display: grid; gap: .6vmin; background: rgba(0,0,0,.25); border-radius: 1.4vmin; padding: .8vmin; min-width: 0; }
+.mini .board { width: 100% !important; border-width: .5vmin; border-radius: .8vmin; }
+.mini.empty .board { visibility: hidden; }
+.mini.empty .nm span { color: var(--muted); }
+.mini .nm { display: flex; justify-content: space-between; font-size: 2.2vmin; font-weight: 800; gap: 1vmin; }
+.mini .nm span:last-child { color: var(--accent); }
+.wide.grid .stage { grid-template-columns: auto 1fr; }
 </style>
 </head>
 <body class="wide">
@@ -33,9 +50,11 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 	<div id="board" class="board"></div>
 	<div class="info">
 		<div class="logo"><img src="assets/logo.svg" alt=""><div>Naija <span>Draft Club</span></div></div>
+		<div class="event" id="event" hidden></div>
 		<div class="p" id="pb"></div>
 		<div class="st" id="st"></div>
 		<div class="p" id="pw"></div>
+		<div class="ticker" id="ticker"></div>
 		<div class="banner" id="banner">Play live at naijadraftclub.com</div>
 	</div>
 </div>
@@ -43,48 +62,161 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 <script src="src/board-view.js?v=1"></script>
 <script>
 (function () {
+	'use strict';
 	const qs = new URLSearchParams(location.search);
-	const id = +qs.get('id');
-	if (qs.get('layout') === 'tall') {
-		document.body.className = 'tall';
-		const st = document.querySelector('.stage');
-		// Tall layout: logo, top player, board, bottom player, status, banner.
-		const parts = ['.logo', '#pb', '#board', '#pw', '#st', '#banner'].map((sel) => document.querySelector(sel));
-		st.innerHTML = '';
-		parts.forEach((el) => st.appendChild(el));
-	}
+	const tid = +qs.get('t') || 0, followLive = qs.get('live') === '1', grid = Math.min(4, +qs.get('grid') || 0);
+	const rotate = Math.max(0, +qs.get('rotate') || 0) * 1000;
+	const tall = qs.get('layout') === 'tall';
 	if (qs.get('banner')) document.getElementById('banner').textContent = qs.get('banner');
 	const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 	const fmt = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-	const bv = window.BoardView(document.getElementById('board'), {});
-	let g = null, ply = -1, base = null;
-	function bars() {
-		if (!g || !base) return;
-		const run = g.status === 'active' && !bv.busy ? bv.state.turn : null;
-		for (const c of ['w', 'b']) {
-			const p = c === 'w' ? g.white : g.black;
-			let ms = base.clock[c]; if (run === c && c === base.turn) ms -= Date.now() - base.at;
-			const el = document.getElementById('p' + c);
-			el.className = 'p' + (run === c ? ' turn' : '');
-			el.innerHTML = `<span><span class="seed-ico ${c}" style="display:inline-block;width:3vmin;height:3vmin;border-radius:50%;margin-right:1.2vmin;vertical-align:middle"></span>${esc(p ? p.name : '?')}<small>${p ? esc(p.city || '') + ' · ' + p.points + ' pts' : ''}</small></span><span class="clock ${run === c ? 'run' : ''}">${fmt(ms)}</span>`;
+	const getJSON = async (url) => (await fetch(url, { credentials: 'same-origin' })).json();
+	const stage = document.querySelector('.stage');
+	document.body.className = (tall ? 'tall' : 'wide') + (grid ? ' grid' : '');
+
+	/* ---------- which games are live: one game, a tournament, or the whole club ---------- */
+	let tInfo = null; // { name, roundName, playing: [gameIds], done, total }
+	function roundName(t, round, slot) {
+		if (slot >= 1000) return 'Match for 3rd place';
+		const n = (t.schedule && t.schedule.length) || 0;
+		if (n && round === n) return 'Final';
+		if (n && round === n - 1) return 'Semi-finals';
+		if (n && round === n - 2) return 'Quarter-finals';
+		return 'Round ' + round;
+	}
+	async function liveGames() {
+		if (tid) {
+			const r = await getJSON(`api/club.php?a=tournament&id=${tid}`);
+			const t = r.tournament, cur = r.matches.filter((m) => m.round === t.round);
+			const playing = cur.filter((m) => m.status === 'playing' && m.game);
+			tInfo = { name: t.name, status: t.status, round: t.round, roundName: playing.length ? roundName(t, t.round, Math.max(...playing.map((m) => m.slot))) : roundName(t, t.round, 0),
+				done: cur.filter((m) => m.status === 'done' && m.p1 && m.p2).length, total: cur.filter((m) => m.p1 && m.p2).length, winners: r.winners || [] };
+			// Final first, then the 3rd-place match, then the others.
+			playing.sort((a, b) => (a.slot >= 1000) - (b.slot >= 1000) || a.slot - b.slot);
+			return playing.map((m) => m.game);
 		}
-		document.getElementById('st').textContent = g.status === 'active' ? (g.stake ? `Stake: ${g.stake} tokens each` : '') : g.result === 'draw' ? 'Draw!' : `${(g.result === 'w' ? g.white : g.black).name} wins! 🏆`;
+		const r = await getJSON('api/club.php?a=live');
+		return r.games.map((g) => g.id);
 	}
-	async function tick() {
-		try {
-			const r = await (await fetch(`api/club.php?a=game&id=${id}&since=${ply}`)).json();
-			if (!g) { bv.set(r.state, { lastMove: r.last || null, myColor: null }); ply = r.ply; }
-			else if (r.moves && r.moves.length && r.ply === ply + r.moves.length && !bv.busy) {
-				const q = r.moves.slice(); ply = r.ply;
-				const next = () => { const m = q.shift(); if (m) bv.animate(m.move, next); };
-				next();
-			} else if (r.ply !== ply && !bv.busy) { bv.set(r.state, { myColor: null }); ply = r.ply; }
-			g = r; base = { clock: r.clock, turn: r.state.turn, at: Date.now() };
-		} catch (e) { /* keep trying */ }
-		setTimeout(tick, g && g.status !== 'active' ? 10000 : 1000);
+	function eventLine() {
+		const ev = document.getElementById('event'), tk = document.getElementById('ticker');
+		if (!tInfo) { if (ev) ev.hidden = true; return; }
+		if (ev) { ev.hidden = false; ev.innerHTML = `${esc(tInfo.name)} · <b>${esc(tInfo.status === 'finished' ? 'Finished' : tInfo.roundName)}</b>`; }
+		if (tk) tk.textContent = tInfo.status === 'finished' ? (tInfo.winners[0] && tInfo.winners[0].player ? `Champion: ${tInfo.winners[0].player.name} 🏆` : '')
+			: tInfo.total ? `${tInfo.done} of ${tInfo.total} games finished in this round` : '';
 	}
-	setInterval(bars, 250);
-	if (id) tick(); else document.getElementById('st').textContent = 'Open this page from a live game (Stream mode button).';
+
+	/* ---------- one big board (single game, or following live games one by one) ---------- */
+	function single(startId) {
+		const bv = window.BoardView(document.getElementById('board'), {});
+		let id = startId, g = null, ply = -1, base = null, shownAt = Date.now(), endedAt = 0;
+		function bars() {
+			if (!g || !base) return;
+			const run = g.status === 'active' && !bv.busy ? bv.state.turn : null;
+			for (const c of ['w', 'b']) {
+				const p = c === 'w' ? g.white : g.black;
+				let ms = base.clock[c]; if (run === c && c === base.turn) ms -= Date.now() - base.at;
+				const el = document.getElementById('p' + c);
+				el.className = 'p' + (run === c ? ' turn' : '');
+				el.innerHTML = `<span><span class="seed-ico ${c}" style="display:inline-block;width:3vmin;height:3vmin;border-radius:50%;margin-right:1.2vmin;vertical-align:middle"></span>${esc(p ? p.name : '?')}<small>${p ? esc(p.city || '') + ' · ' + p.points + ' pts' : ''}</small></span><span class="clock ${run === c ? 'run' : ''}">${fmt(ms)}</span>`;
+			}
+			document.getElementById('st').textContent = g.status === 'active' ? (g.stake ? `Stake: ${g.stake} tokens each` : '') : g.result === 'draw' ? 'Draw!' : `${(g.result === 'w' ? g.white : g.black).name} wins! 🏆`;
+		}
+		function show(newId) { id = newId; g = null; ply = -1; base = null; shownAt = Date.now(); endedAt = 0; }
+		async function pickNext() {
+			// Following mode: after a game ends (shown for 8 s), or every "rotate" seconds, move to another live game.
+			const ids = await liveGames().catch(() => []);
+			eventLine();
+			if (!ids.length) return;
+			const i = ids.indexOf(id);
+			const next = i >= 0 ? ids[(i + 1) % ids.length] : ids[0];
+			if (next !== id) show(next);
+		}
+		async function tick() {
+			const following = tid || followLive;
+			try {
+				if (following && (!id || (endedAt && Date.now() - endedAt > 8000) || (rotate && Date.now() - shownAt > rotate))) await pickNext();
+				if (id) {
+					const want = id;
+					const r = await getJSON(`api/club.php?a=game&id=${want}&since=${ply}`);
+					if (want === id && r && r.state) {
+						if (!g) { bv.set(r.state, { lastMove: r.last || null, myColor: null }); ply = r.ply; }
+						else if (r.moves && r.moves.length && r.ply === ply + r.moves.length && !bv.busy) {
+							const q = r.moves.slice(); ply = r.ply;
+							const next = () => { const m = q.shift(); if (m) bv.animate(m.move, next); };
+							next();
+						} else if (r.ply !== ply && !bv.busy) { bv.set(r.state, { myColor: null }); ply = r.ply; }
+						g = r; base = { clock: r.clock, turn: r.state.turn, at: Date.now() };
+						if (g.status !== 'active' && !endedAt) endedAt = Date.now();
+					}
+				} else document.getElementById('st').textContent = tid ? 'Waiting for the next games…' : 'Waiting for live games…';
+			} catch (e) { /* keep trying */ }
+			setTimeout(tick, g && g.status !== 'active' && !following ? 10000 : 1000);
+		}
+		if (tall) {
+			// Tall layout: logo, event, top player, board, bottom player, status, ticker, banner.
+			const parts = ['.logo', '#event', '#pb', '#board', '#pw', '#st', '#ticker', '#banner'].map((sel) => document.querySelector(sel));
+			stage.innerHTML = '';
+			parts.forEach((el) => stage.appendChild(el));
+		}
+		setInterval(bars, 250);
+		if (tid) setInterval(() => liveGames().then(eventLine).catch(() => {}), 15000);
+		tick();
+	}
+
+	/* ---------- four games at once ---------- */
+	function gridView() {
+		const info = document.querySelector('.info');
+		['#pb', '#pw', '#st'].forEach((s) => document.querySelector(s).remove());
+		const wrap = document.createElement('div'); wrap.className = 'gridwrap';
+		document.getElementById('board').replaceWith(wrap);
+		if (tall) { stage.innerHTML = ''; ['.logo', '#event'].forEach((s) => stage.appendChild(document.querySelector(s))); stage.appendChild(wrap); ['#ticker', '#banner'].forEach((s) => stage.appendChild(document.querySelector(s))); }
+		else { stage.innerHTML = ''; stage.appendChild(wrap); stage.appendChild(info); }
+		const slots = [];
+		for (let i = 0; i < grid; i++) {
+			const el = document.createElement('div'); el.className = 'mini';
+			el.innerHTML = '<div class="nm"><span class="nb"></span><span class="tb"></span></div><div class="board"></div><div class="nm"><span class="nw"></span><span class="tw"></span></div>';
+			wrap.appendChild(el);
+			slots.push({ el, bv: window.BoardView(el.querySelector('.board'), {}), id: 0, ply: -1, g: null, endedAt: 0, at: 0 });
+		}
+		async function refresh() {
+			try {
+				const ids = await liveGames(); eventLine();
+				const used = new Set(slots.map((s) => s.id).filter(Boolean));
+				for (const s of slots) {
+					const stale = s.id && (!ids.includes(s.id)) && (!s.endedAt || Date.now() - s.endedAt > 8000);
+					if (!s.id || stale) { const n = ids.find((x) => !used.has(x)); s.id = n || 0; s.ply = -1; s.g = null; s.endedAt = 0; if (n) used.add(n); }
+				}
+				await Promise.all(slots.map(async (s) => {
+					if (!s.id) { s.el.classList.add('empty'); s.el.querySelector('.nb').textContent = ''; s.el.querySelector('.tb').textContent = ''; s.el.querySelector('.tw').textContent = ''; s.el.querySelector('.nw').textContent = 'Waiting for a game…'; return; }
+					s.el.classList.remove('empty');
+					const r = await getJSON(`api/club.php?a=game&id=${s.id}&since=${s.ply}`);
+					if (!r || !r.state) return;
+					if (r.ply !== s.ply) { s.bv.set(r.state, { lastMove: r.last || null, myColor: null }); s.ply = r.ply; }
+					s.g = r; s.at = Date.now();
+					if (r.status !== 'active' && !s.endedAt) s.endedAt = Date.now();
+				}));
+			} catch (e) { /* keep trying */ }
+			setTimeout(refresh, 2000);
+		}
+		setInterval(() => {
+			for (const s of slots) {
+				if (!s.g) continue;
+				const g = s.g, run = g.status === 'active' ? g.state.turn : null;
+				const t = (c) => { let ms = g.clock[c]; if (run === c) ms -= Date.now() - s.at; return fmt(ms); };
+				s.el.querySelector('.nb').textContent = '⚫ ' + (g.black ? g.black.name : '?');
+				s.el.querySelector('.nw').textContent = '⚪ ' + (g.white ? g.white.name : '?');
+				s.el.querySelector('.tb').textContent = g.status === 'active' ? t('b') : g.result === 'b' ? 'wins 🏆' : g.result === 'draw' ? 'draw' : '';
+				s.el.querySelector('.tw').textContent = g.status === 'active' ? t('w') : g.result === 'w' ? 'wins 🏆' : g.result === 'draw' ? 'draw' : '';
+			}
+		}, 500);
+		refresh();
+	}
+
+	const id = +qs.get('id');
+	if (grid && (tid || followLive)) gridView();
+	else if (id || tid || followLive) single(id || 0);
+	else document.getElementById('st').textContent = 'Open this page from a live game (Stream mode button), or add ?t=TOURNAMENT or ?live=1.';
 })();
 </script>
 </body>

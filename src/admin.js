@@ -172,7 +172,10 @@
 				<label>Registration closes (Nigerian time; the draw is made then)<input name="regClose" value="${esc(T.regCloseText)}" placeholder="2026-12-11 20:00"></label>
 				<label>Round times, one per line (Nigerian time)<textarea name="schedule" rows="5">${esc(T.scheduleText)}</textarea></label>
 				<small class="muted">${T.schedule.map((s, i) => `Round ${i + 1}: ${esc(s.label)}`).join(' · ') || 'No times: rounds follow each other straight away.'}</small>
-				<button class="primary">Save schedule</button></form></div>
+				<button class="primary">Save schedule</button></form>
+				<p style="margin:14px 0 0"><b>🎥 Stream links</b> <small class="muted">(add to OBS or TikTok LIVE Studio as a Browser source)</small><br>
+				<a href="stream.html?t=${id}" target="_blank">YouTube: follows the games</a> · <a href="stream.html?t=${id}&grid=4" target="_blank">YouTube: 4 games at once</a><br>
+				<a href="stream.html?t=${id}&layout=tall" target="_blank">TikTok: follows the games</a> · <a href="stream.html?t=${id}&grid=4&layout=tall" target="_blank">TikTok: 4 games at once</a></p></div>
 			<div class="card"><h2>${esc(r.tournament.name)}: matches</h2><p class="muted" style="margin-top:0">Assign an umpire to a match: the winner then goes through only after the umpire confirms. You can also confirm or correct a result here.</p><div class="table-wrap"><table>
 				<tr><th>Round</th><th>Players</th><th>Status</th><th>Umpire</th><th>Result</th></tr>
 				${r.matches.map((m) => `<tr><td>${m.slot >= 1000 ? '3rd place' : m.round}</td><td>${esc(m.p1?.name || 'bye')} vs ${esc(m.p2?.name || 'bye')}${m.game ? ` <a href="club.html#watch=${m.game}" target="_blank">watch</a>` : ''}</td><td>${m.status}</td>
