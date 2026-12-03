@@ -70,7 +70,7 @@
 			? '<a href="./">Home</a>' + link('#play', 'Lobby') + link('#live', 'Live now') + link('#tournaments', 'Tournaments') + link('#leaderboard', 'Leaders') + link('#wallet', 'Wallet') +
 				(me.role === 'umpire' || me.role === 'admin' ? link('#umpire', 'Umpire') : '') + (me.role === 'admin' ? '<a href="admin.html">Admin</a>' : '') +
 				link('#profile', `<span class="chip">${esc(me.name)} · <span class="tk">${me.tokens} 🪙</span></span>`)
-			: '<a href="./">Home</a>' + link('#live', 'Live now') + link('#tournaments', 'Tournaments') + link('#leaderboard', 'Leaders') + '<a href="how-to-play.html">How to play</a>' + link('#login', 'Log in') + '<a href="#signup" class="btn-primary" style="border-radius:9px">Join free</a>');
+			: '<a href="./">Home</a>' + link('#play', 'Lobby') + link('#live', 'Live now') + link('#tournaments', 'Tournaments') + link('#leaderboard', 'Leaders') + '<a href="how-to-play.html">How to play</a>' + link('#login', 'Log in') + '<a href="#signup" class="btn-primary" style="border-radius:9px">Join free</a>');
 	}
 	async function refreshMe() {
 		const r = await get('me');
@@ -99,7 +99,7 @@
 			// The lobby is the home page (board + club cards): one lobby for everyone.
 			if (key === '' || key === 'lobby') { location.replace('./'); return; }
 			// A visitor opening the Lobby link (adverts): join free first, then straight to the Lobby.
-			if (!me && key === 'play') { try { sessionStorage.setItem('ndc-after', '#play'); } catch (e) { /* ignore */ } return authView('signup'); }
+			if (!me && key === 'play') return playView(); // visitors see the Lobby (board, live games) with "Join free" to challenge
 			if (!me || key === 'login') return authView('login');
 			if (!cfg.open && !cfg.preview && me.role !== 'admin' && me.role !== 'umpire') return closedView();
 			if (key === 'game' && arg) return gameView(+arg, false);
@@ -183,16 +183,7 @@
 	   on the right, two tabs: challenge a member, or invite a friend on WhatsApp; the two rooms; live games to watch ---------- */
 	async function playView() {
 		let liveT = null, tab = 'members', room = 'open';
-		view.innerHTML = `<div class="game lobby">
-			<div class="board-col">
-				<div class="pbar" id="cpuTop"></div><div id="board" class="board"></div><div class="pbar" id="cpuBot"></div>
-				<div class="card practice"><div class="gstatus" id="cpuStat"></div>
-					<div class="row" style="margin-top:8px"><span class="muted">🤖 Practise against the computer while you wait:</span>
-					<select id="lvl" aria-label="Level"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option><option value="4">Master 🏆</option></select>
-					<select id="sideSel" aria-label="Colour"><option value="w">White</option><option value="b">Black</option></select>
-					<button class="small" id="cpuNew">New game</button></div></div>
-			</div>
-			<aside class="side">
+		const challengeCard = () => `
 				<div class="card">
 					<div class="tabs2" role="tablist"><button role="tab" data-tab="members" class="on">⚔️ Challenge a member</button><button role="tab" data-tab="whatsapp">📲 Invite a friend</button></div>
 					<div class="rooms"><span class="muted">Room:</span><button data-room="open" class="on">Open room</button><button data-room="executive">Executive room <small>${cfg.execPoints}+ pts</small></button></div>
@@ -207,7 +198,23 @@
 						<button class="primary full wa" id="linkCh">📲 Send a WhatsApp invite</button>
 					</div>
 					<div id="myCh"></div><p class="err" id="chErr"></p><p class="muted" id="freeLeft" style="margin:0"></p>
-				</div>
+				</div>`;
+		const joinCard = `<div class="card"><h3 style="margin-top:0">⚔️ Play members live</h3>
+					<p style="margin:.2rem 0 .9rem">Join the club free to challenge members, invite your friends on WhatsApp, play in the Open and Executive rooms and enter tournaments.</p>
+					<a class="btn-primary" href="#signup" data-after="#play" style="display:block;text-align:center;padding:.7rem 1rem;border-radius:10px;text-decoration:none">Join the club free</a>
+					<p style="margin:.7rem 0 0;text-align:center">Already a member? <a href="#login" data-after="#play">Log in</a></p>
+				</div>`;
+		view.innerHTML = `<div class="game lobby">
+			<div class="board-col">
+				<div class="pbar" id="cpuTop"></div><div id="board" class="board"></div><div class="pbar" id="cpuBot"></div>
+				<div class="card practice"><div class="gstatus" id="cpuStat"></div>
+					<div class="row" style="margin-top:8px"><span class="muted">🤖 Practise against the computer while you wait:</span>
+					<select id="lvl" aria-label="Level"><option value="1">Easy</option><option value="2" selected>Medium</option><option value="3">Hard</option><option value="4">Master 🏆</option></select>
+					<select id="sideSel" aria-label="Colour"><option value="w">White</option><option value="b">Black</option></select>
+					<button class="small" id="cpuNew">New game</button></div></div>
+			</div>
+			<aside class="side">
+				${me ? challengeCard() : joinCard}
 				<div class="card"><h3 style="margin-top:0">👀 Watch live games</h3><div class="list" id="liveMini"><p class="muted">Loading…</p></div><a href="#live" style="display:inline-block;margin-top:8px">See all live games ▶</a></div>
 			</aside></div>`;
 
@@ -289,6 +296,22 @@
 		gameCtl = { stop() { cpu.req++; stopCount(); clearTimeout(liveT); } }; // leaving the lobby: ignore a late computer reply, stop the timers
 		newCpuGame();
 
+		/* --- live games to watch --- */
+		async function loadLive() {
+			try {
+				const r = await get('live');
+				document.getElementById('liveMini').innerHTML = r.games.length ? r.games.slice(0, 4).map((g) => `<a class="item" style="text-decoration:none;color:inherit" href="#watch=${g.id}"><div class="who"><b>${esc(g.white?.name || '?')} vs ${esc(g.black?.name || '?')}</b><small>${g.moves} moves${g.tournament ? ' · Tournament' : ''}${g.room === 'executive' ? ' · Executive' : ''}</small></div><span class="badge">Watch ▶</span></a>`).join('')
+					: '<p class="muted" style="margin:0">No games being played right now.</p>';
+			} catch (e) { /* next time */ }
+			liveT = setTimeout(loadLive, 8000);
+		}
+		loadLive();
+
+		if (!me) { // visitors: board, practice and live games; "Join free" for the rest
+			view.onclick = (e) => { const a = e.target.closest('[data-after]'); if (a) { try { sessionStorage.setItem('ndc-after', a.dataset.after); } catch (er) { /* ignore */ } } };
+			return;
+		}
+
 		/* --- tabs and rooms --- */
 		const setTab = (t) => { tab = t; view.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === t)); document.getElementById('tabMembers').hidden = t !== 'members'; document.getElementById('tabWa').hidden = t !== 'whatsapp'; };
 		const setRoom = (r) => { room = r; view.querySelectorAll('[data-room]').forEach((b) => b.classList.toggle('on', b.dataset.room === r)); };
@@ -305,16 +328,6 @@
 			} catch (e) { err(e.message); }
 		};
 
-		/* --- live games to watch --- */
-		async function loadLive() {
-			try {
-				const r = await get('live');
-				document.getElementById('liveMini').innerHTML = r.games.length ? r.games.slice(0, 4).map((g) => `<a class="item" style="text-decoration:none;color:inherit" href="#watch=${g.id}"><div class="who"><b>${esc(g.white?.name || '?')} vs ${esc(g.black?.name || '?')}</b><small>${g.moves} moves${g.tournament ? ' · Tournament' : ''}${g.room === 'executive' ? ' · Executive' : ''}</small></div><span class="badge">Watch ▶</span></a>`).join('')
-					: '<p class="muted" style="margin:0">No games being played right now.</p>';
-			} catch (e) { /* next time */ }
-			liveT = setTimeout(loadLive, 8000);
-		}
-		loadLive();
 
 		/* --- challenges and members online --- */
 		const seen = new Set();

@@ -7,9 +7,7 @@
 	fetch('api/club.php?a=me', { credentials: 'same-origin' }).then((r) => r.json()).then((c) => {
 		const me = c && c.user;
 		if (play) {
-			// Members go to the "Play members live" page; visitors join first, then land there.
-			play.href = me ? 'club.html#play' : 'club.html#signup';
-			if (!me) play.addEventListener('click', () => { try { sessionStorage.setItem('ndc-after', '#play'); } catch (e) { /* ignore */ } });
+						play.href = 'club.html#play'; // the Lobby: members play; visitors see it too, with "Join the club free"
 		}
 		if (extra) { if (me) extra.outerHTML = '<a href="club.html#wallet">Wallet</a>' + (me.role === 'admin' ? '<a href="admin.html">Admin</a>' : ''); else extra.remove(); }
 	}).catch(() => {});
