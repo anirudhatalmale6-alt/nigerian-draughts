@@ -98,6 +98,8 @@
 			if (key === 'forgot') return forgotView();
 			// The lobby is the home page (board + club cards): one lobby for everyone.
 			if (key === '' || key === 'lobby') { location.replace('./'); return; }
+			// A visitor opening the Lobby link (adverts): join free first, then straight to the Lobby.
+			if (!me && key === 'play') { try { sessionStorage.setItem('ndc-after', '#play'); } catch (e) { /* ignore */ } return authView('signup'); }
 			if (!me || key === 'login') return authView('login');
 			if (!cfg.open && !cfg.preview && me.role !== 'admin' && me.role !== 'umpire') return closedView();
 			if (key === 'game' && arg) return gameView(+arg, false);
@@ -142,7 +144,8 @@
 				await post(signup ? 'signup' : 'login', f);
 				await refreshMe();
 				const after = sessionStorage.getItem('ndc-after'); sessionStorage.removeItem('ndc-after');
-				location.hash = after && !after.startsWith('#login') && !after.startsWith('#signup') ? after : '#lobby';
+				const target = after && !after.startsWith('#login') && !after.startsWith('#signup') ? after : '#lobby';
+				if (location.hash === target) route(); else location.hash = target; // same address (e.g. the Lobby link): show it now
 				if (signup) toast('Welcome to the club! 🎉');
 			} catch (err) { document.getElementById('authErr').textContent = err.message; btn.disabled = false; }
 		});
