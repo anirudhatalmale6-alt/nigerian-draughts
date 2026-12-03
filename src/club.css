@@ -123,3 +123,24 @@ th { color: var(--muted); font-weight: 700; }
 .welcome { margin-bottom: 14px; line-height: 1.5; } .welcome b { color: var(--accent); }
 .side-stack { display: grid; gap: 18px; align-content: start; }
 .online-list { max-height: 520px; overflow-y: auto; padding-right: 2px; }
+
+/* Lobby: tabs, rooms, practice bar */
+.tabs2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: rgba(0,0,0,.25); border-radius: 12px; padding: 4px; margin-bottom: 12px; }
+.tabs2 button { border: 0; background: transparent; color: var(--muted); font-weight: 800; padding: .6rem .4rem; border-radius: 9px; cursor: pointer; font: inherit; font-weight: 800; font-size: .9rem; }
+.tabs2 button.on { background: var(--accent); color: #1d1405; }
+.rooms { display: grid; grid-template-columns: auto 1fr 1fr; gap: 6px; align-items: center; margin-bottom: 10px; }
+.rooms button { padding: .4rem .5rem !important; text-align: center; line-height: 1.15; }
+.rooms button { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); color: var(--ink); border-radius: 999px; padding: .35rem .8rem; font: inherit; font-weight: 700; font-size: .85rem; cursor: pointer; }
+.rooms button.on { border-color: var(--accent); background: rgba(242,179,61,.15); color: var(--accent); }
+.rooms button small { color: var(--muted); font-weight: 600; }
+.side h4 { margin: 14px 0 6px; font-size: .9rem; }
+button.full { width: 100%; margin-top: 4px; }
+button.wa { background: #1fa855; color: #fff; }
+.online-list.short { max-height: 250px; }
+.card.practice { padding: 10px 14px; } .card.practice .row { gap: 6px; } .card.practice select { width: auto; padding: .35rem .5rem; }
+@media (max-width: 900px) {
+	/* Lobby on phones: board, then the challenge panel, then the practice controls */
+	.lobby .board-col { display: contents; }
+	.lobby #cpuTop { order: 1; } .lobby #board { order: 2; } .lobby #cpuBot { order: 3; } .lobby aside.side { order: 4; } .lobby .practice { order: 5; }
+	.lobby { gap: 10px; }
+}
