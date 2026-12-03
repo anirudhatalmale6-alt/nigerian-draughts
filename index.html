@@ -553,7 +553,6 @@ footer a { color: var(--accent); }
 		// A small number looks empty, so the counter appears once the list has some players.
 		if (el && n >= 10) el.textContent = `🔥 ${n} players already waiting`;
 	};
-	api('stats.php').then((d) => showWaiting(d.waiting)).catch(() => {});
 
 	// Advert links (?src=code): remembered for sign-up and counted once per day on the statistics page.
 	try {

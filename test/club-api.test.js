@@ -498,7 +498,9 @@ async function playGame(gid, players, opts = {}) {
 		const pc = r.data.id;
 		for (const c of [P1, P2]) await c.post('t_join', { id: pc });
 		let pv = (await anon.get('tournament', { id: pc })).data.tournament;
-		ok(pv.minMembers === members + 5 && pv.members === members && pv.postponeTo === 'Easter', `minimum shown (${pv.members} of ${pv.minMembers})`);
+		ok(pv.minMembers === undefined && pv.members === undefined, 'minimum and member count are hidden from the public');
+		pv = (await admin.get('tournament', { id: pc })).data.tournament;
+		ok(pv.minMembers === members + 5 && pv.members === members && pv.postponeTo === 'Easter', `admin sees the minimum (${pv.members} of ${pv.minMembers})`);
 		await admin.post('t_schedule', { id: pc, regClose: lagos(-1), schedule: [lagos(120), lagos(180)].join('\n'), minMembers: members + 5, postponeTo: 'Easter' });
 		pv = (await anon.get('tournament', { id: pc })).data;
 		ok(pv.tournament.status === 'postponed' && pv.players.length === 2 && pv.matches.length === 0, 'not enough members: postponed, no draw, registrations kept');

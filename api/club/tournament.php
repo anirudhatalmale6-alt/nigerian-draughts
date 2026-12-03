@@ -18,7 +18,9 @@ function ndc_t_public(array $t): array {
 		'regClose' => ($c = ndc_t_time($t['reg_close'])) ? ['at' => $c, 'label' => ndc_t_label($c)] : null,
 		'schedule' => ($rt = ndc_t_round_times($t)),
 		'scheduleText' => $t['schedule'], 'regCloseText' => $t['reg_close'],
-		'minMembers' => (int) $t['min_members'], 'members' => (int) $t['min_members'] > 0 ? ndc_t_members() : null, 'postponeTo' => $t['postpone_to']];
+		'postponeTo' => $t['postpone_to']]
+		// The minimum of club members and the member count are management information: admins only.
+		+ (ndc_is_admin(ndc_user()) ? ['minMembers' => (int) $t['min_members'], 'members' => (int) $t['min_members'] > 0 ? ndc_t_members() : null] : []);
 }
 
 function ndc_act_tournaments(): void {

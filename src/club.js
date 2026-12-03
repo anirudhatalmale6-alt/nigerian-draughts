@@ -549,7 +549,7 @@
 	const regLine = (t) => t.status === 'registration' ? `📝 <b>Registration:</b> open now${t.regClose ? ` until ${esc(dPart(t.regClose.label))}, ${esc(tPart(t.regClose.label))}` : ''}`
 		: t.status === 'postponed' ? `📝 <b>Moved to ${esc(t.postponeTo || 'a later date')}:</b> registrations are kept. We will email the new dates.` : '📝 <b>Registration:</b> closed';
 	// "Goes ahead with at least 300 club members: 120 so far" (only for a tournament with a minimum, before it starts).
-	const membersLine = (t) => t.minMembers && t.status === 'registration' ? `<span>👥 <b>Goes ahead with at least ${t.minMembers} club members.</b> Invite your friends to join free!</span>` : '';
+	const membersLine = () => ''; // the minimum of club members is private (management only, in Admin)
 	const playLine = (t) => whenText(t) && t.status !== 'postponed' ? `🏆 <b>Tournament:</b> ${whenText(t)}` : '';
 	const statusText = (t) => t.status === 'registration' ? (t.regClose ? `Registration open until ${esc(dPart(t.regClose.label))}, ${esc(tPart(t.regClose.label))}` : 'Registration open') : t.status === 'running' ? 'Playing round ' + t.round : t.status === 'postponed' ? `Moved to ${esc(t.postponeTo || 'a later date')}` : 'Finished';
 	const prizeList = (t) => [0, 1, 2].map((i) => prizeText(t, i) && `${['🥇', '🥈', '🥉'][i]} ${esc(prizeText(t, i))}`).filter(Boolean).join(' · ');
