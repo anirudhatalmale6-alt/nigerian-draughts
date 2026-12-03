@@ -102,7 +102,7 @@ body { display: grid; place-items: center; background: radial-gradient(circle at
 	function eventLine() {
 		const ev = document.getElementById('event'), tk = document.getElementById('ticker');
 		if (!tInfo) { if (ev) ev.hidden = true; return; }
-		if (ev) { ev.hidden = false; ev.innerHTML = `${esc(tInfo.name)} · <b>${esc(tInfo.status === 'finished' ? 'Finished' : tInfo.status === 'registration' ? (tInfo.starts ? 'Starts ' + tInfo.starts : 'Registration open') : tInfo.roundName)}</b>`; }
+		if (ev) { ev.hidden = false; ev.innerHTML = `${esc(tInfo.name)} · <b>${esc(tInfo.status === 'finished' ? 'Finished' : tInfo.status === 'postponed' ? 'Moved to a later date' : tInfo.status === 'registration' ? (tInfo.starts ? 'Starts ' + tInfo.starts : 'Registration open') : tInfo.roundName)}</b>`; }
 		if (tk) tk.textContent = tInfo.status === 'finished' ? (tInfo.winners[0] && tInfo.winners[0].player ? `Champion: ${tInfo.winners[0].player.name} 🏆` : '')
 			: tInfo.status === 'registration' ? `${tInfo.players} players registered · Register free at naijadraftclub.com`
 			: tInfo.total ? `${tInfo.done} of ${tInfo.total} games finished in this round` : '';

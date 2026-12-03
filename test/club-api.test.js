@@ -492,6 +492,27 @@ async function playGame(gid, players, opts = {}) {
 		await admin.post('t_schedule', { id: sc, regClose: lagos(-1), schedule: days.join('\n') });
 		sv = (await anon.get('tournament', { id: sc })).data.tournament;
 		ok(sv.schedule.length === 2 && sv.schedule[1].at - sv.schedule[0].at === 9 * 86400, `4 players: round 1 on the first date, final on the last (${sv.schedule.map((x) => x.label).join(' / ')})`);
+		// Minimum number of club members: not reached at the close -> postponed (registrations kept, players emailed); reopened later.
+		const members = (await admin.get('admin_overview')).data.counts.members;
+		r = await admin.post('t_save', { name: 'Big Christmas Cup', prize1Item: 'Laptop', maxPlayers: 200, clockSec: 600, regClose: lagos(60), minMembers: members + 5, postponeTo: 'Easter', schedule: [lagos(120), lagos(180)].join('\n') });
+		const pc = r.data.id;
+		for (const c of [P1, P2]) await c.post('t_join', { id: pc });
+		let pv = (await anon.get('tournament', { id: pc })).data.tournament;
+		ok(pv.minMembers === members + 5 && pv.members === members && pv.postponeTo === 'Easter', `minimum shown (${pv.members} of ${pv.minMembers})`);
+		await admin.post('t_schedule', { id: pc, regClose: lagos(-1), schedule: [lagos(120), lagos(180)].join('\n'), minMembers: members + 5, postponeTo: 'Easter' });
+		pv = (await anon.get('tournament', { id: pc })).data;
+		ok(pv.tournament.status === 'postponed' && pv.players.length === 2 && pv.matches.length === 0, 'not enough members: postponed, no draw, registrations kept');
+		const mails = sql.prepare("SELECT subject FROM mail_queue WHERE subject LIKE 'Big Christmas Cup is moved to Easter%'").all();
+		ok(mails.length === 2, `registered players emailed (${mails.length})`);
+		ok((await P3.post('t_join', { id: pc })).status === 409, 'no new registrations while postponed');
+		await admin.post('t_schedule', { id: pc, regClose: lagos(600), schedule: [lagos(700), lagos(800)].join('\n'), minMembers: members + 5, postponeTo: 'Easter' });
+		pv = (await anon.get('tournament', { id: pc })).data;
+		ok(pv.tournament.status === 'registration' && pv.players.length === 2, 'reopened with new dates; the 2 players are still in');
+		// Minimum reached -> starts normally.
+		r = await admin.post('t_save', { name: 'Small Cup', maxPlayers: 200, clockSec: 600, regClose: lagos(60), minMembers: 1, schedule: [lagos(120)].join('\n') });
+		for (const c of [P1, P2]) await c.post('t_join', { id: r.data.id });
+		await admin.post('t_schedule', { id: r.data.id, regClose: lagos(-1), schedule: lagos(120), minMembers: 1, postponeTo: '' });
+		ok((await anon.get('tournament', { id: r.data.id })).data.tournament.status === 'running', 'minimum reached: the tournament starts');
 		sql.close();
 	}
 

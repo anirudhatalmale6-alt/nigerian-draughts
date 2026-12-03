@@ -546,14 +546,17 @@
 		return `${esc(dPart(a))} to ${esc(dPart(b))}${same ? `, ${esc(tPart(a))} each evening` : ''}`;
 	};
 	// Two clearly separate lines: registration (from - to) and the tournament itself (from - to).
-	const regLine = (t) => t.status === 'registration' ? `📝 <b>Registration:</b> open now${t.regClose ? ` until ${esc(dPart(t.regClose.label))}, ${esc(tPart(t.regClose.label))}` : ''}` : '📝 <b>Registration:</b> closed';
-	const playLine = (t) => whenText(t) ? `🏆 <b>Tournament:</b> ${whenText(t)}` : '';
-	const statusText = (t) => t.status === 'registration' ? (t.regClose ? `Registration open until ${esc(dPart(t.regClose.label))}, ${esc(tPart(t.regClose.label))}` : 'Registration open') : t.status === 'running' ? 'Playing round ' + t.round : 'Finished';
+	const regLine = (t) => t.status === 'registration' ? `📝 <b>Registration:</b> open now${t.regClose ? ` until ${esc(dPart(t.regClose.label))}, ${esc(tPart(t.regClose.label))}` : ''}`
+		: t.status === 'postponed' ? `📝 <b>Moved to ${esc(t.postponeTo || 'a later date')}:</b> registrations are kept. We will email the new dates.` : '📝 <b>Registration:</b> closed';
+	// "Goes ahead with at least 300 club members: 120 so far" (only for a tournament with a minimum, before it starts).
+	const membersLine = (t) => t.minMembers && t.status === 'registration' ? `<span>👥 <b>Goes ahead with at least ${t.minMembers} club members.</b> Invite your friends to join free!</span>` : '';
+	const playLine = (t) => whenText(t) && t.status !== 'postponed' ? `🏆 <b>Tournament:</b> ${whenText(t)}` : '';
+	const statusText = (t) => t.status === 'registration' ? (t.regClose ? `Registration open until ${esc(dPart(t.regClose.label))}, ${esc(tPart(t.regClose.label))}` : 'Registration open') : t.status === 'running' ? 'Playing round ' + t.round : t.status === 'postponed' ? `Moved to ${esc(t.postponeTo || 'a later date')}` : 'Finished';
 	const prizeList = (t) => [0, 1, 2].map((i) => prizeText(t, i) && `${['🥇', '🥈', '🥉'][i]} ${esc(prizeText(t, i))}`).filter(Boolean).join(' · ');
 	async function tournamentsView() {
 		const r = await get('tournaments');
 		view.innerHTML = `<div class="card"><h2>🏅 Tournaments</h2><div class="list">${r.tournaments.map((t) => `<div class="item"><div class="who"><b><a href="#t=${t.id}">${esc(t.name)}</a></b>
-			<small class="tlines"><span>${regLine(t)}</span>${playLine(t) ? `<span>${playLine(t)}</span>` : ''}<span>${t.status === 'registration' ? '' : statusText(t) + ' · '}${t.players}/${t.maxPlayers} players · ${t.entryTokens ? `Entry ${t.entryTokens} tokens` : 'Free entry'}${t.room === 'executive' ? ' · Executive' : ''}</span>${prizeList(t) ? `<span>${prizeList(t)}</span>` : ''}</small></div>
+			<small class="tlines"><span>${regLine(t)}</span>${playLine(t) ? `<span>${playLine(t)}</span>` : ''}${membersLine(t)}<span>${t.status === 'registration' ? '' : statusText(t) + ' · '}${t.players}/${t.maxPlayers} players · ${t.entryTokens ? `Entry ${t.entryTokens} tokens` : 'Free entry'}${t.room === 'executive' ? ' · Executive' : ''}</span>${prizeList(t) ? `<span>${prizeList(t)}</span>` : ''}</small></div>
 			${t.status === 'registration' && me ? (t.joined ? `<button class="small" data-leave="${t.id}">Leave</button>` : `<button class="small primary" data-join="${t.id}">Join</button>`) : `<a href="#t=${t.id}">View</a>`}</div>`).join('') || '<p class="muted">No tournaments yet. Watch this space!</p>'}</div></div>`;
 		view.onclick = async (e) => {
 			const b = e.target.closest('button'); if (!b) return;
@@ -579,8 +582,9 @@
 			}
 		}
 		const rname = (n) => { const left = Math.max(...Object.keys(rounds).map(Number)) - n; return left === 0 && t.status === 'finished' ? 'Final' : `Round ${n}`; };
-		view.innerHTML = `<div class="card"><h2>${esc(t.name)}</h2><p class="muted tlines" style="margin-top:0"><span>${regLine(t)}</span>${playLine(t) ? `<span>${playLine(t)}</span>` : ''}<span>${t.status === 'registration' ? '' : statusText(t) + ' · '}${t.entryTokens ? `Entry ${t.entryTokens} tokens` : 'Free entry'} · Knockout</span></p>${prizeList(t) ? `<p class="prizes">${prizeList(t)}</p>` : ''}
+		view.innerHTML = `<div class="card"><h2>${esc(t.name)}</h2><p class="muted tlines" style="margin-top:0"><span>${regLine(t)}</span>${playLine(t) ? `<span>${playLine(t)}</span>` : ''}${membersLine(t)}<span>${t.status === 'registration' ? '' : statusText(t) + ' · '}${t.entryTokens ? `Entry ${t.entryTokens} tokens` : 'Free entry'} · Knockout</span></p>${prizeList(t) ? `<p class="prizes">${prizeList(t)}</p>` : ''}
 			${myNext ? `<div class="notice">${myNext}</div>` : ''}
+			${t.status === 'postponed' && me && r.players.some((p) => p.id === me.id) ? '<p class="good" style="margin:.2rem 0 .8rem"><b>✔ You are registered.</b> Your place is kept for the new dates.</p>' : ''}
 			${t.status === 'registration' ? (me
 				? (r.players.some((p) => p.id === me.id)
 					? `<p class="good" style="margin:.2rem 0 .8rem"><b>✔ You are registered.</b> We will email you your first match when registration closes. <button class="small" data-tleave="${t.id}">Leave</button></p>`

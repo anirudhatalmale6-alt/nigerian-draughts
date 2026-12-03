@@ -43,7 +43,7 @@ function ndc_migrate(PDO $pdo): void {
 		'tournaments' => "id $id, name VARCHAR(80) NOT NULL, starts_at VARCHAR(20) NOT NULL DEFAULT '', status VARCHAR(12) NOT NULL DEFAULT 'registration',
 			prize_1 INT NOT NULL DEFAULT 0, prize_2 INT NOT NULL DEFAULT 0, prize_3 INT NOT NULL DEFAULT 0,
 				prize_1_item VARCHAR(80) NOT NULL DEFAULT '', prize_2_item VARCHAR(80) NOT NULL DEFAULT '', prize_3_item VARCHAR(80) NOT NULL DEFAULT '',
-				reg_close VARCHAR(16) NOT NULL DEFAULT '', schedule VARCHAR(600) NOT NULL DEFAULT '', tax_state REAL NOT NULL DEFAULT 0,
+				reg_close VARCHAR(16) NOT NULL DEFAULT '', schedule VARCHAR(600) NOT NULL DEFAULT '', min_members INT NOT NULL DEFAULT 0, postpone_to VARCHAR(40) NOT NULL DEFAULT '', tax_state REAL NOT NULL DEFAULT 0,
 			tax_federal REAL NOT NULL DEFAULT 0, entry_tokens INT NOT NULL DEFAULT 0, max_players INT NOT NULL DEFAULT 32,
 			clock_sec INT NOT NULL DEFAULT 600, room VARCHAR(12) NOT NULL DEFAULT 'open', round INT NOT NULL DEFAULT 0, created_at $big NOT NULL",
 		't_players' => "id $id, tournament_id $big NOT NULL, user_id $big NOT NULL, seed INT NOT NULL DEFAULT 0, out_round INT NOT NULL DEFAULT 0, created_at $big NOT NULL",
@@ -69,6 +69,10 @@ function ndc_migrate(PDO $pdo): void {
 	try { $pdo->exec('ALTER TABLE ledger ADD COLUMN bonus INT NOT NULL DEFAULT 0'); } catch (PDOException $e) { /* already there */ }
 	// Version 4: prizes can be items (e.g. "Brand new laptop") as well as, or instead of, Naira.
 	// Version 5: scheduled rounds (multi-day tournaments).
+	// Version 6: a tournament can require a minimum number of club members, or it is postponed (e.g. to Easter).
+	foreach (["tournaments ADD COLUMN min_members INT NOT NULL DEFAULT 0", "tournaments ADD COLUMN postpone_to VARCHAR(40) NOT NULL DEFAULT ''"] as $alter) {
+		try { $pdo->exec("ALTER TABLE $alter"); } catch (PDOException $e) { /* already there */ }
+	}
 	foreach (["tournaments ADD COLUMN reg_close VARCHAR(16) NOT NULL DEFAULT ''", "tournaments ADD COLUMN schedule VARCHAR(600) NOT NULL DEFAULT ''", 't_matches ADD COLUMN notified INT NOT NULL DEFAULT 0'] as $alter) {
 		try { $pdo->exec("ALTER TABLE $alter"); } catch (PDOException $e) { /* already there */ }
 	}

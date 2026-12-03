@@ -159,6 +159,7 @@
 				<label>Room<select name="room"><option value="open">Open (everyone)</option><option value="executive">Executive only</option></select></label>
 				<p class="muted" style="margin:0">Several days? Give the round times (Nigerian time). Leave empty to play all rounds in one go.</p>
 				<label>Registration closes (the draw is made then)<input name="regClose" placeholder="e.g. 2026-12-11 20:00"></label>
+				<div class="grid2"><label>Minimum club members to go ahead (0 = none)<input name="minMembers" type="number" min="0" value="0"></label><label>If not reached, move to<input name="postponeTo" maxlength="40" placeholder="e.g. Easter"></label></div>
 				<label>Round times, one per line<textarea name="schedule" rows="4" placeholder="2026-12-12 20:00&#10;2026-12-13 20:00&#10;..."></textarea></label>
 				<button class="primary">Create tournament</button></form></div>
 			<div class="card"><h2>Tournaments</h2><div class="list">${list.tournaments.map((t) => `<div class="item"><div class="who"><b>${esc(t.name)}</b><small>${t.players} players · ${t.status}${t.status === 'running' ? ' (round ' + t.round + ')' : ''}</small></div>
@@ -171,6 +172,9 @@
 			document.getElementById('tDetail').innerHTML = `<div class="card"><h2>${esc(T.name)}: schedule</h2><form class="stack" id="schF">
 				<label>Registration closes (Nigerian time; the draw is made then)<input name="regClose" value="${esc(T.regCloseText)}" placeholder="2026-12-11 20:00"></label>
 				<label>Round times, one per line (Nigerian time)<textarea name="schedule" rows="5">${esc(T.scheduleText)}</textarea></label>
+				<div class="grid2"><label>Minimum club members to go ahead (0 = none)<input name="minMembers" type="number" min="0" value="${T.minMembers || 0}"></label><label>If not reached, move to<input name="postponeTo" maxlength="40" value="${esc(T.postponeTo || '')}" placeholder="e.g. Easter"></label></div>
+				${T.minMembers ? `<small class="muted">Club members now: <b>${T.members ?? '?'}</b> of ${T.minMembers}.</small>` : ''}
+				${T.status === 'postponed' ? '<p class="notice" style="margin:0">This tournament is postponed. Set a new "Registration closes" date in the future and the round times, then Save: registration opens again and the players already registered stay in.</p>' : ''}
 				<small class="muted">${T.schedule.map((s, i) => `Round ${i + 1}: ${esc(s.label)}`).join(' · ') || 'No times: rounds follow each other straight away.'}</small>
 				<button class="primary">Save schedule</button></form>
 				<p style="margin:14px 0 0"><b>🎥 Stream links</b> <small class="muted">(add to OBS or TikTok LIVE Studio as a Browser source)</small><br>

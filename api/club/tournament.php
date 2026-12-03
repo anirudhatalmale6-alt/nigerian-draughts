@@ -17,7 +17,8 @@ function ndc_t_public(array $t): array {
 		'maxPlayers' => (int) $t['max_players'], 'room' => $t['room'], 'taxState' => (float) $t['tax_state'], 'taxFederal' => (float) $t['tax_federal'],
 		'regClose' => ($c = ndc_t_time($t['reg_close'])) ? ['at' => $c, 'label' => ndc_t_label($c)] : null,
 		'schedule' => ($rt = ndc_t_round_times($t)),
-		'scheduleText' => $t['schedule'], 'regCloseText' => $t['reg_close']];
+		'scheduleText' => $t['schedule'], 'regCloseText' => $t['reg_close'],
+		'minMembers' => (int) $t['min_members'], 'members' => (int) $t['min_members'] > 0 ? ndc_t_members() : null, 'postponeTo' => $t['postpone_to']];
 }
 
 function ndc_act_tournaments(): void {
@@ -95,7 +96,7 @@ function ndc_act_t_join(array $in): void {
 function ndc_act_t_leave(array $in): void {
 	$u = ndc_require_user();
 	$t = ndc_tournament((int) ($in['id'] ?? 0));
-	if (!$t || $t['status'] !== 'registration') ndc_json(409, ['error' => 'The tournament has started.']);
+	if (!$t || !in_array($t['status'], ['registration', 'postponed'], true)) ndc_json(409, ['error' => 'The tournament has started.']);
 	$db = ndc_club_db();
 	$del = $db->prepare('DELETE FROM t_players WHERE tournament_id = ? AND user_id = ?');
 	$del->execute([$t['id'], $u['id']]);
@@ -119,18 +120,19 @@ function ndc_act_t_save(array $in): void {
 		min(256, max(2, (int) ($in['maxPlayers'] ?? 32))), max(60, (int) ($in['clockSec'] ?? 600)), ($in['room'] ?? '') === 'executive' ? 'executive' : 'open',
 		ndc_text($in['prize1Item'] ?? '', 80), ndc_text($in['prize2Item'] ?? '', 80), ndc_text($in['prize3Item'] ?? '', 80),
 		ndc_t_time(trim((string) ($in['regClose'] ?? ''))) ? trim((string) $in['regClose']) : '',
+		max(0, (int) ($in['minMembers'] ?? 0)), ndc_text($in['postponeTo'] ?? '', 40),
 		implode("\n", array_map(fn($ts) => (new DateTime('@' . $ts))->setTimezone(new DateTimeZone('Africa/Lagos'))->format('Y-m-d H:i'), ndc_t_schedule(['schedule' => (string) ($in['schedule'] ?? '')]))),
 	];
-	if (trim((string) ($in['schedule'] ?? '')) !== '' && $f[15] === '') ndc_json(422, ['error' => 'Round times must look like 2026-12-12 20:00 (one per line).']);
+	if (trim((string) ($in['schedule'] ?? '')) !== '' && $f[17] === '') ndc_json(422, ['error' => 'Round times must look like 2026-12-12 20:00 (one per line).']);
 	$db = ndc_club_db();
 	if (!empty($in['id'])) {
 		$t = ndc_tournament((int) $in['id']);
 		if (!$t) ndc_json(404, ['error' => 'Not found.']);
-		$db->prepare('UPDATE tournaments SET name = ?, starts_at = ?, prize_1 = ?, prize_2 = ?, prize_3 = ?, tax_state = ?, tax_federal = ?, entry_tokens = ?, max_players = ?, clock_sec = ?, room = ?, prize_1_item = ?, prize_2_item = ?, prize_3_item = ?, reg_close = ?, schedule = ? WHERE id = ?')
+		$db->prepare('UPDATE tournaments SET name = ?, starts_at = ?, prize_1 = ?, prize_2 = ?, prize_3 = ?, tax_state = ?, tax_federal = ?, entry_tokens = ?, max_players = ?, clock_sec = ?, room = ?, prize_1_item = ?, prize_2_item = ?, prize_3_item = ?, reg_close = ?, min_members = ?, postpone_to = ?, schedule = ? WHERE id = ?')
 			->execute(array_merge($f, [$t['id']]));
 		ndc_json(200, ['id' => (int) $t['id']]);
 	}
-	$db->prepare('INSERT INTO tournaments (name, starts_at, prize_1, prize_2, prize_3, tax_state, tax_federal, entry_tokens, max_players, clock_sec, room, prize_1_item, prize_2_item, prize_3_item, reg_close, schedule, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+	$db->prepare('INSERT INTO tournaments (name, starts_at, prize_1, prize_2, prize_3, tax_state, tax_federal, entry_tokens, max_players, clock_sec, room, prize_1_item, prize_2_item, prize_3_item, reg_close, min_members, postpone_to, schedule, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
 		->execute(array_merge($f, [time()]));
 	ndc_json(200, ['id' => (int) $db->lastInsertId()]);
 }
@@ -144,7 +146,11 @@ function ndc_act_t_schedule(array $in): void {
 	if ($close !== '' && !ndc_t_time($close)) ndc_json(422, ['error' => 'Registration close must look like 2026-12-11 20:00.']);
 	$lines = array_filter(array_map('trim', preg_split('/[\r\n]+/', (string) ($in['schedule'] ?? ''))));
 	foreach ($lines as $l) if (!ndc_t_time($l)) ndc_json(422, ['error' => "\"$l\" is not a time like 2026-12-12 20:00."]);
-	ndc_club_db()->prepare('UPDATE tournaments SET reg_close = ?, schedule = ? WHERE id = ?')->execute([$close, implode("\n", $lines), $t['id']]);
+	$db = ndc_club_db();
+	$db->prepare('UPDATE tournaments SET reg_close = ?, schedule = ? WHERE id = ?')->execute([$close, implode("\n", $lines), $t['id']]);
+	if (array_key_exists('minMembers', $in)) $db->prepare('UPDATE tournaments SET min_members = ?, postpone_to = ? WHERE id = ?')->execute([max(0, (int) $in['minMembers']), ndc_text($in['postponeTo'] ?? '', 40), $t['id']]);
+	// A postponed tournament with a new (future) close date takes registrations again; the players already in stay in.
+	if ($t['status'] === 'postponed' && $close !== '' && ndc_t_time($close) > time()) $db->prepare("UPDATE tournaments SET status = 'registration' WHERE id = ?")->execute([$t['id']]);
 	ndc_t_tick();
 	ndc_json(200, ['ok' => true]);
 }
@@ -225,7 +231,7 @@ function ndc_t_schedule(array $t): array {
 
 /** Number of rounds once the draw is made (null before). */
 function ndc_t_rounds(array $t): ?int {
-	if ($t['status'] === 'registration') return null;
+	if (in_array($t['status'], ['registration', 'postponed'], true)) return null;
 	$q = ndc_club_db()->prepare('SELECT COUNT(*) FROM t_matches WHERE tournament_id = ? AND round = 1 AND slot < 1000');
 	$q->execute([$t['id']]);
 	$n = (int) $q->fetchColumn();
@@ -247,6 +253,26 @@ function ndc_t_round_time(array $t, int $round): ?int {
 	return $s[max(0, $round - 1 - ($rounds - $n))];
 }
 
+/** Club members counted for a tournament's minimum (active accounts). */
+function ndc_t_members(): int {
+	return (int) ndc_club_db()->query("SELECT COUNT(*) FROM users WHERE status = 'active'")->fetchColumn();
+}
+
+/** Not enough club members at the close: postpone (registrations kept), tell the players and the admin. */
+function ndc_t_postpone(array $t): void {
+	$db = ndc_club_db();
+	$claim = $db->prepare("UPDATE tournaments SET status = 'postponed' WHERE id = ? AND status = 'registration'");
+	$claim->execute([$t['id']]);
+	if ($claim->rowCount() !== 1) return;
+	$to = $t['postpone_to'] !== '' ? $t['postpone_to'] : 'a later date';
+	$q = $db->prepare('SELECT u.name, u.email FROM t_players p JOIN users u ON u.id = p.user_id WHERE p.tournament_id = ?');
+	$q->execute([$t['id']]);
+	foreach ($q->fetchAll() as $u) {
+		ndc_mail_queue($u['email'], "{$t['name']} is moved to $to", "Hello {$u['name']},\n\nThe {$t['name']} is moved to $to, so that even more players can take part.\n\nYour registration is kept: you don't need to do anything. We will email you the new dates.\n\nMeanwhile, keep practising and playing members at:\n" . ndc_site() . "/club.html#play\n\nNaija Draft Club\n");
+	}
+	ndc_notify("Tournament postponed: {$t['name']}", "The tournament \"{$t['name']}\" needed " . $t['min_members'] . " club members by the close of registration and the club has " . ndc_t_members() . ".\nIt is now postponed to $to. The registered players were told by email and keep their place.\nSet the new dates in Admin > Tournaments > Manage: " . ndc_site() . "/admin.html\n");
+}
+
 /** Opens rounds whose time has come and starts tournaments whose registration has closed. Runs from the cron job and from page loads. */
 function ndc_t_tick(): void {
 	$db = ndc_club_db();
@@ -254,7 +280,10 @@ function ndc_t_tick(): void {
 	foreach ($rows as $t) {
 		if ($t['status'] === 'registration') {
 			$close = ndc_t_time($t['reg_close']);
-			if ($close && time() >= $close) ndc_t_start_now($t);
+			if ($close && time() >= $close) {
+				if ((int) $t['min_members'] > 0 && ndc_t_members() < (int) $t['min_members']) ndc_t_postpone($t);
+				else ndc_t_start_now($t);
+			}
 			continue;
 		}
 		$at = ndc_t_round_time($t, (int) $t['round']);
