@@ -249,9 +249,8 @@ function ndc_reply_to(): string {
 }
 
 function ndc_mail_user(string $to, string $subject, string $body): bool {
-	$headers = ['From: Naija Draft Club <' . NDC_MAIL_FROM . '>', 'Reply-To: ' . ndc_reply_to(), 'Content-Type: text/plain; charset=UTF-8'];
 	if (getenv('NDC_TEST')) { file_put_contents(sys_get_temp_dir() . '/ndc-mail.log', "TO: $to\nSUBJECT: $subject\n$body\n---\n", FILE_APPEND); return true; }
-	return @mail($to, mb_encode_mimeheader($subject, 'UTF-8'), $body, implode("\r\n", $headers), '-f' . NDC_MAIL_FROM);
+	return ndc_send_mail($to, $subject, $body, ndc_reply_to());
 }
 
 function ndc_site(): string { return defined('NDC_SITE') ? NDC_SITE : 'https://naijadraftclub.com'; }

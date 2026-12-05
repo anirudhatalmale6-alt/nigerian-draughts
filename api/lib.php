@@ -115,19 +115,86 @@ function ndc_waiting_count(): int {
 /** Plain-text notification to the club owner. Failure to send never loses the saved entry. */
 function ndc_notify(string $subject, string $body, string $replyTo = ''): bool {
 	if (getenv('NDC_TEST')) { file_put_contents(sys_get_temp_dir() . '/ndc-mail.log', "NOTIFY: $subject\n$body\n---\n", FILE_APPEND); return true; }
-	$headers = [
-		'From: Naija Draft Club <' . NDC_MAIL_FROM . '>',
-		'Content-Type: text/plain; charset=UTF-8',
-	];
-	if ($replyTo !== '' && filter_var($replyTo, FILTER_VALIDATE_EMAIL)) {
-		$headers[] = 'Reply-To: ' . $replyTo;
-	}
-	$subject = mb_encode_mimeheader(str_replace(["\r", "\n"], ' ', $subject), 'UTF-8');
-	// One message per recipient: the host's sendmail refuses a combined "a, b" list, and a bad
-	// address must never stop the others from getting the notification.
+	// One message per recipient: a bad address must never stop the others from getting the notification.
 	$sent = false;
 	foreach (array_filter(array_map('trim', explode(',', NDC_OWNER_EMAIL))) as $to) {
-		$sent = @mail($to, $subject, $body, implode("\r\n", $headers), '-f' . NDC_MAIL_FROM) || $sent;
+		$sent = ndc_send_mail($to, $subject, $body, $replyTo) || $sent;
 	}
 	return $sent;
+}
+
+/* ---------- Sending email ----------
+ * The website hosting refuses to send mail for domains whose mailboxes live at Namecheap Private Email
+ * ("Your domain ... is not allowed in header From"). So, once the admin has entered a Private Email mailbox
+ * (Admin > Switches & settings > Email sending), every email goes out through Private Email's own server,
+ * signed in with that mailbox. The password is typed by the admin and never shown again. */
+
+/** The mailbox used to send, or null when none is set (then PHP mail() is used). */
+function ndc_smtp_config(): ?array {
+	try {
+		$rows = ndc_db()->query("SELECT k, v FROM settings WHERE k IN ('smtp_user', 'smtp_pass', 'smtp_host', 'smtp_port', 'smtp_secure')")->fetchAll(PDO::FETCH_KEY_PAIR);
+	} catch (Throwable $e) { return null; }
+	if (empty($rows['smtp_user']) || empty($rows['smtp_pass'])) return null;
+	return ['user' => $rows['smtp_user'], 'pass' => $rows['smtp_pass'], 'host' => $rows['smtp_host'] ?? 'mail.privateemail.com',
+		'port' => (int) ($rows['smtp_port'] ?? 465), 'secure' => $rows['smtp_secure'] ?? 'ssl'];
+}
+
+/** Sends one plain-text email through an SMTP server. Returns [ok, server's last answer or error]. */
+function ndc_smtp_send(array $c, string $to, string $subject, string $body, string $replyTo = ''): array {
+	$host = $c['host'] ?: 'mail.privateemail.com';
+	$port = (int) ($c['port'] ?: 465);
+	$secure = $c['secure'] ?: 'ssl';
+	$ctx = stream_context_create(['ssl' => ['verify_peer' => $secure !== 'none-test', 'verify_peer_name' => $secure !== 'none-test']]);
+	$fp = @stream_socket_client(($secure === 'ssl' ? 'ssl://' : 'tcp://') . "$host:$port", $errno, $errstr, 20, STREAM_CLIENT_CONNECT, $ctx);
+	if (!$fp) return [false, "Could not connect to $host:$port ($errstr)"];
+	stream_set_timeout($fp, 20);
+	$read = function () use ($fp) { $o = ''; while (($l = fgets($fp, 515)) !== false) { $o .= $l; if (strlen($l) < 4 || $l[3] === ' ') break; } return $o; };
+	$cmd = function (?string $line, array $ok) use ($fp, $read) {
+		if ($line !== null) fwrite($fp, $line . "\r\n");
+		$r = $read();
+		if (!in_array((int) substr($r, 0, 3), $ok, true)) throw new RuntimeException(trim($r) ?: 'no answer from the mail server');
+		return $r;
+	};
+	$helo = defined('NDC_SITE') ? (parse_url(NDC_SITE, PHP_URL_HOST) ?: 'localhost') : 'localhost';
+	try {
+		$cmd(null, [220]);
+		$cmd("EHLO $helo", [250]);
+		if ($secure === 'tls') { $cmd('STARTTLS', [220]); stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT); $cmd("EHLO $helo", [250]); }
+		$cmd('AUTH LOGIN', [334]);
+		$cmd(base64_encode($c['user']), [334]);
+		$cmd(base64_encode($c['pass']), [235]);
+		$cmd('MAIL FROM:<' . $c['user'] . '>', [250]);
+		$cmd('RCPT TO:<' . $to . '>', [250, 251]);
+		$cmd('DATA', [354]);
+		$domain = substr(strrchr($c['user'], '@'), 1) ?: 'localhost';
+		$head = [
+			'Date: ' . date('r'),
+			'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . $domain . '>',
+			'From: Naija Draft Club <' . $c['user'] . '>',
+			'To: <' . $to . '>',
+			'Subject: ' . mb_encode_mimeheader(str_replace(["\r", "\n"], ' ', $subject), 'UTF-8'),
+			'MIME-Version: 1.0',
+			'Content-Type: text/plain; charset=UTF-8',
+			'Content-Transfer-Encoding: 8bit',
+		];
+		if ($replyTo !== '' && filter_var($replyTo, FILTER_VALIDATE_EMAIL)) $head[] = 'Reply-To: ' . $replyTo;
+		$text = preg_replace('/^\./m', '..', str_replace(["\r\n", "\r", "\n"], "\r\n", $body)); // dot-stuffing
+		fwrite($fp, implode("\r\n", $head) . "\r\n\r\n" . $text . "\r\n.\r\n");
+		$last = $cmd(null, [250]);
+		@fwrite($fp, "QUIT\r\n");
+		fclose($fp);
+		return [true, trim($last)];
+	} catch (Throwable $e) {
+		@fwrite($fp, "QUIT\r\n"); @fclose($fp);
+		return [false, $e->getMessage()];
+	}
+}
+
+/** One email: through the Private Email mailbox when set, else through the hosting (PHP mail). */
+function ndc_send_mail(string $to, string $subject, string $body, string $replyTo = ''): bool {
+	$c = ndc_smtp_config();
+	if ($c) return ndc_smtp_send($c, $to, $subject, $body, $replyTo)[0];
+	$headers = ['From: Naija Draft Club <' . NDC_MAIL_FROM . '>', 'Content-Type: text/plain; charset=UTF-8'];
+	if ($replyTo !== '' && filter_var($replyTo, FILTER_VALIDATE_EMAIL)) $headers[] = 'Reply-To: ' . $replyTo;
+	return @mail($to, mb_encode_mimeheader(str_replace(["\r", "\n"], ' ', $subject), 'UTF-8'), $body, implode("\r\n", $headers), '-f' . NDC_MAIL_FROM);
 }

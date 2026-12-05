@@ -203,6 +203,35 @@ function ndc_act_admin_review(array $in): void {
 		'linked' => array_values($links)]);
 }
 
+/** The Private Email mailbox used to send the club's emails (the password is never sent back). */
+function ndc_act_admin_mail(): void {
+	ndc_require_admin();
+	$c = ndc_smtp_config();
+	ndc_json(200, ['user' => ndc_setting('smtp_user'), 'hasPass' => ndc_setting('smtp_pass') !== '', 'active' => $c !== null,
+		'host' => ndc_setting('smtp_host') ?: 'mail.privateemail.com', 'port' => (int) (ndc_setting('smtp_port') ?: 465)]);
+}
+
+/** Saves the sending mailbox (password only if typed) and sends a test email to it; or clears it. */
+function ndc_act_admin_mail_save(array $in): void {
+	$admin = ndc_require_admin();
+	if (!empty($in['clear'])) {
+		foreach (['smtp_user', 'smtp_pass'] as $k) ndc_set_setting($k, '');
+		ndc_json(200, ['ok' => true, 'message' => 'Removed. Emails go out the old way again.']);
+	}
+	$user = strtolower(trim((string) ($in['user'] ?? '')));
+	if (!filter_var($user, FILTER_VALIDATE_EMAIL)) ndc_json(422, ['error' => 'Please type the full mailbox address, for example members@naijadraftclub.com.']);
+	$pass = (string) ($in['pass'] ?? '');
+	if ($pass === '' && ndc_setting('smtp_pass') === '') ndc_json(422, ['error' => 'Please type the mailbox password.']);
+	$host = trim((string) ($in['host'] ?? '')) ?: 'mail.privateemail.com';
+	$port = (int) ($in['port'] ?? 0) ?: 465;
+	$test = ['user' => $user, 'pass' => $pass !== '' ? $pass : ndc_setting('smtp_pass'), 'host' => $host, 'port' => $port, 'secure' => $port === 587 ? 'tls' : 'ssl'];
+	// Test before saving: a wrong password never replaces a working one.
+	[$ok, $info] = ndc_smtp_send($test, $user, 'Naija Draft Club: email sending works', "Hello,\n\nThis test was sent by Naija Draft Club through the mailbox $user.\nThe club's emails to players (welcome, password reset, payments, tournament) now go out through it.\n\nNaija Draft Club\n", '');
+	if (!$ok) ndc_json(422, ['error' => 'The mail server refused: ' . $info . '. Please check the mailbox address and password (the same ones you use to log in to Private Email).']);
+	foreach (['smtp_user' => $user, 'smtp_pass' => $test['pass'], 'smtp_host' => $host, 'smtp_port' => (string) $port, 'smtp_secure' => $test['secure']] as $k => $v) ndc_set_setting($k, $v);
+	ndc_json(200, ['ok' => true, 'message' => "Saved ✔ A test email was sent to $user. All club emails now go out through this mailbox."]);
+}
+
 function ndc_act_admin_settings(array $in): void {
 	ndc_require_admin();
 	foreach (NDC_EDITABLE_SETTINGS as $k) {

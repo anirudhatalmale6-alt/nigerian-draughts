@@ -527,6 +527,13 @@ async function playGame(gid, players, opts = {}) {
 		const before = (await P3.get('wallet')).data.tokens;
 		const ord = (await admin.get('admin_payments')).data.purchases.find((x) => x.ref_code === oldOrder);
 		ok((await admin.post('admin_purchase', { id: ord.id, decision: 'approve' })).status === 200 && (await P3.get('wallet')).data.tokens === before + 2, 'a late payment on an expired order can still be approved');
+		// Email sending mailbox (Private Email): admin only, tested before saving, password never sent back.
+		ok((await P1.get('admin_mail')).status === 403, 'email settings are admin only');
+		ok((await admin.post('admin_mail_save', { user: 'not-an-email', pass: 'x' })).status === 422, 'mailbox must be an email address');
+		r = await admin.post('admin_mail_save', { user: 'members@naijadraftclub.test', pass: 'secret', host: '127.0.0.1', port: 1 });
+		ok(r.status === 422 && /refused|connect/i.test(r.data.error), 'an unreachable mail server is reported, nothing saved: ' + r.data.error);
+		const am = (await admin.get('admin_mail')).data;
+		ok(am.user === '' && am.hasPass === false && am.active === false && am.pass === undefined, 'a failed test saves nothing and the password is never returned');
 		sql.close();
 	}
 

@@ -20,7 +20,7 @@ $get = [
 	'leaderboard' => 'ndc_act_leaderboard', 'history' => 'ndc_act_history', 'wallet' => 'ndc_act_wallet',
 	'challenge_info' => 'ndc_act_challenge_info', 'tournaments' => 'ndc_act_tournaments', 'tournament' => 'ndc_act_tournament',
 	'my_umpire' => 'ndc_act_my_umpire', 'tax_report' => 'ndc_act_tax_report',
-	'admin_overview' => 'ndc_act_admin_overview', 'admin_members' => 'ndc_act_admin_members', 'admin_payments' => 'ndc_act_admin_payments', 'admin_review' => 'ndc_act_admin_review',
+	'admin_overview' => 'ndc_act_admin_overview', 'admin_mail' => 'ndc_act_admin_mail', 'admin_members' => 'ndc_act_admin_members', 'admin_payments' => 'ndc_act_admin_payments', 'admin_review' => 'ndc_act_admin_review',
 	'admin_stats' => 'ndc_act_admin_stats', 'admin_games' => 'ndc_act_admin_games',
 ];
 $post = [
@@ -32,7 +32,7 @@ $post = [
 	't_join' => 'ndc_act_t_join', 't_leave' => 'ndc_act_t_leave', 't_confirm' => 'ndc_act_t_confirm',
 	't_save' => 'ndc_act_t_save', 't_start' => 'ndc_act_t_start', 't_umpire' => 'ndc_act_t_umpire', 't_paid' => 'ndc_act_t_paid',
 	'admin_member' => 'ndc_act_admin_member', 't_schedule' => 'ndc_act_t_schedule', 'admin_purchase' => 'ndc_act_admin_purchase', 'admin_cashout' => 'ndc_act_admin_cashout',
-	'admin_settings' => 'ndc_act_admin_settings', 'admin_campaign' => 'ndc_act_admin_campaign', 'admin_launch_mail' => 'ndc_act_admin_launch_mail',
+	'admin_settings' => 'ndc_act_admin_settings', 'admin_mail_save' => 'ndc_act_admin_mail_save', 'admin_campaign' => 'ndc_act_admin_campaign', 'admin_launch_mail' => 'ndc_act_admin_launch_mail',
 	'track' => 'ndc_act_track', 'visit' => 'ndc_act_visit',
 ];
 

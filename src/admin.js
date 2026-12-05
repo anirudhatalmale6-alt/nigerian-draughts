@@ -52,12 +52,32 @@
 				<label>Points for a win<input name="points_win" type="number" value="${esc(s.points_win)}"></label><label>Points for a draw<input name="points_draw" type="number" value="${esc(s.points_draw)}"></label>
 				<label>Points for a loss<input name="points_loss" type="number" value="${esc(s.points_loss)}"></label></div>
 				<label>Bank details shown to members when they pay<textarea name="bank_details" rows="3">${esc(s.bank_details)}</textarea></label>
-				<button class="primary">Save settings</button></form></div></div>`;
+				<button class="primary">Save settings</button></form></div></div>
+			<div class="card" id="mailCard"><h2>📧 Email sending</h2><p class="muted" style="margin-top:0">The club's emails (welcome, password reset, payments, tournament) are sent through one of your Namecheap Private Email mailboxes. Type its address and password (the same as to log in to Private Email). The password is kept on the server and never shown again.</p>
+				<p id="mailState" class="muted">Loading…</p>
+				<form class="stack" id="mailF" autocomplete="off"><div class="grid2"><label>Mailbox<input name="user" type="email" placeholder="e.g. members@naijadraftclub.com" required></label><label>Password<input name="pass" type="password" autocomplete="new-password" placeholder=""></label></div>
+				<div class="row"><button class="primary">Save and send a test email</button><button type="button" class="small" id="mailClear">Remove</button></div><p class="err" id="mailErr"></p></form></div>`;
 		view.querySelectorAll('[data-sw]').forEach((cb) => cb.addEventListener('change', async () => {
 			if (cb.dataset.sw === 'club_open' && cb.checked && !confirm('Open the club to everyone now?')) { cb.checked = false; return; }
 			await post('admin_settings', { [cb.dataset.sw]: cb.checked ? '1' : '0' }); toast('Saved ✔');
 		}));
 		document.getElementById('setF').addEventListener('submit', async (e) => { e.preventDefault(); await post('admin_settings', Object.fromEntries(new FormData(e.target))); toast('Settings saved ✔'); });
+		const mailF = document.getElementById('mailF'), mailErr = document.getElementById('mailErr');
+		const loadMail = async () => {
+			const m = await get('admin_mail');
+			mailF.user.value = m.user || '';
+			mailF.pass.placeholder = m.hasPass ? 'saved ✔ (type only to change)' : 'mailbox password';
+			document.getElementById('mailState').innerHTML = m.active ? `<b class="good">✔ Emails go out through ${esc(m.user)}</b>` : '<b class="bad">Not set yet: emails to players may not be delivered.</b>';
+		};
+		loadMail().catch(() => {});
+		mailF.addEventListener('submit', async (e) => {
+			e.preventDefault(); mailErr.textContent = '';
+			const btn = mailF.querySelector('button.primary'); btn.disabled = true; btn.textContent = 'Testing…';
+			try { const r = await post('admin_mail_save', { user: mailF.user.value, pass: mailF.pass.value }); mailF.pass.value = ''; toast(r.message); await loadMail(); }
+			catch (er) { mailErr.textContent = er.message; }
+			btn.disabled = false; btn.textContent = 'Save and send a test email';
+		});
+		document.getElementById('mailClear').onclick = async () => { if (!confirm('Remove this mailbox? Emails will go out the old way.')) return; await post('admin_mail_save', { clear: 1 }); toast('Removed'); loadMail(); };
 	}
 
 	/* ---------- fraud check (before paying a cash-out) ---------- */
