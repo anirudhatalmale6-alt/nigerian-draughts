@@ -80,3 +80,22 @@ function ndc_act_cashout(array $in): void {
 	ndc_notify("Cash-out request #$cid: {$u['name']} - " . number_format($amount) . ' Naira', "{$u['name']} ({$u['email']}) asks to cash out $tokens tokens: pay " . number_format($amount) . " Naira (after the " . ndc_setting('cashout_fee_pct') . "% service charge).\nBank: $bank\nAccount: $acct ($name)\n\nPay it, then mark it paid in the admin page: " . ndc_site() . "/admin.html\n");
 	ndc_json(200, ['ok' => true, 'id' => $cid, 'amount' => $amount]);
 }
+
+/** Orders nobody paid for cancel themselves after a few days (setting order_days); the member gets a short email. */
+function ndc_expire_orders(): int {
+	$days = (int) ndc_setting('order_days');
+	if ($days <= 0) return 0;
+	$db = ndc_club_db();
+	$q = $db->prepare("SELECT p.*, u.name, u.email FROM purchases p JOIN users u ON u.id = p.user_id WHERE p.status = 'pending' AND p.created_at < ?");
+	$q->execute([time() - $days * 86400]);
+	$n = 0;
+	foreach ($q->fetchAll() as $p) {
+		$up = $db->prepare("UPDATE purchases SET status = 'expired', decided_at = ?, note = ? WHERE id = ? AND status = 'pending'");
+		$up->execute([time(), 'No payment received within ' . $days . ' days', $p['id']]);
+		if ($up->rowCount() !== 1) continue;
+		$n++;
+		ndc_mail_queue($p['email'], "Your order {$p['ref_code']} has expired", "Hello {$p['name']},\n\nWe did not receive a bank transfer for your order {$p['ref_code']} (" . number_format((int) $p['amount_ngn']) . " Naira) within $days days, so it has been cancelled.\n\nIf you have paid, please contact the club with your transfer details.\nYou can place a new order any time in your Wallet:\n" . ndc_site() . "/club.html#wallet\n\nNaija Draft Club\n");
+	}
+	return $n;
+}
+

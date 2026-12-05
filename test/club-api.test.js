@@ -515,6 +515,18 @@ async function playGame(gid, players, opts = {}) {
 		for (const c of [P1, P2]) await c.post('t_join', { id: r.data.id });
 		await admin.post('t_schedule', { id: r.data.id, regClose: lagos(-1), schedule: lagos(120), minMembers: 1, postponeTo: '' });
 		ok((await anon.get('tournament', { id: r.data.id })).data.tournament.status === 'running', 'minimum reached: the tournament starts');
+		// Unpaid orders cancel themselves after 3 days (cron); a late payment can still be approved.
+		await admin.post('admin_settings', { money_enabled: '1', order_days: '3' });
+		const oldOrder = (await P3.post('buy', { tokens: 2 })).data.ref;
+		const newOrder = (await P3.post('buy', { tokens: 1 })).data.ref;
+		sql.prepare('UPDATE purchases SET created_at = created_at - 4 * 86400 WHERE ref_code = ?').run(oldOrder);
+		cron();
+		const ordSt = (ref) => sql.prepare('SELECT status FROM purchases WHERE ref_code = ?').get(ref).status;
+		ok(ordSt(oldOrder) === 'expired' && ordSt(newOrder) === 'pending', 'order older than 3 days expired, the new one still waits');
+		ok(sql.prepare("SELECT COUNT(*) AS n FROM mail_queue WHERE subject = ?").get(`Your order ${oldOrder} has expired`).n === 1, 'member emailed about the expired order');
+		const before = (await P3.get('wallet')).data.tokens;
+		const ord = (await admin.get('admin_payments')).data.purchases.find((x) => x.ref_code === oldOrder);
+		ok((await admin.post('admin_purchase', { id: ord.id, decision: 'approve' })).status === 200 && (await P3.get('wallet')).data.tokens === before + 2, 'a late payment on an expired order can still be approved');
 		sql.close();
 	}
 

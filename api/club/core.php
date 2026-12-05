@@ -25,6 +25,7 @@ const NDC_DEFAULT_SETTINGS = [
 	'bank_details' => '',
 	'max_stake' => '50',
 	'free_games_day' => '5',       // free live games (no stake) per player per day; 0 = unlimited. Games for tokens are always unlimited.
+	'order_days' => '3',           // unpaid token/membership orders cancel themselves after this many days (0 = never)
 	'mail_per_min' => '3',         // queued emails sent per cron minute (host mail limit)
 	'max_live_games' => '40',      // safety cap on live games at the same moment (free games wait when full; 0 = no cap)
 ];

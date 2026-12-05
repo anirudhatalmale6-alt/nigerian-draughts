@@ -4,7 +4,7 @@
 declare(strict_types=1);
 
 const NDC_EDITABLE_SETTINGS = ['club_open', 'preview_code', 'money_enabled', 'paid_membership', 'free_until', 'membership_ngn', 'token_ngn',
-	'rake_pct', 'cashout_fee_pct', 'starter_tokens', 'exec_points', 'points_win', 'points_draw', 'points_loss', 'clock_sec', 'bank_details', 'max_stake', 'free_games_day', 'max_live_games'];
+	'rake_pct', 'cashout_fee_pct', 'starter_tokens', 'exec_points', 'points_win', 'points_draw', 'points_loss', 'clock_sec', 'bank_details', 'max_stake', 'free_games_day', 'max_live_games', 'order_days'];
 
 function ndc_act_admin_overview(): void {
 	ndc_require_admin();
@@ -69,7 +69,7 @@ function ndc_act_admin_purchase(array $in): void {
 	if (!$p) ndc_json(404, ['error' => 'Not found.']);
 	$approve = ($in['decision'] ?? '') === 'approve';
 	$db->beginTransaction();
-	$upd = $db->prepare("UPDATE purchases SET status = ?, decided_at = ?, decided_by = ?, note = ? WHERE id = ? AND status = 'pending'");
+	$upd = $db->prepare("UPDATE purchases SET status = ?, decided_at = ?, decided_by = ?, note = ? WHERE id = ? AND status IN ('pending', 'expired')"); // expired: the money came late
 	$upd->execute([$approve ? 'approved' : 'rejected', time(), $admin['id'], ndc_text($in['note'] ?? '', 255), $p['id']]);
 	if ($upd->rowCount() !== 1) { $db->rollBack(); ndc_json(409, ['error' => 'Already decided.']); }
 	if ($approve && $p['kind'] === 'tokens') {

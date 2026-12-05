@@ -19,5 +19,6 @@ require __DIR__ . '/club/tournament.php';
 ndc_club_db();
 ndc_expire_games();
 ndc_t_tick();
+ndc_expire_orders();
 ndc_mail_queue_send((int) ndc_setting('mail_per_min'));
 ndc_set_setting('cron_last', (string) time()); // heartbeat: proves the cron job runs
