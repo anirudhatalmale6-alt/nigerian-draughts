@@ -242,8 +242,14 @@ function ndc_admin_emails(): array {
 }
 
 /** Plain-text email to one member (the host's mailer sends one recipient at a time). */
+/** Replies to the club's emails go to a real mailbox (the sender address only sends). */
+function ndc_reply_to(): string {
+	if (defined('NDC_REPLY_TO') && NDC_REPLY_TO !== '') return NDC_REPLY_TO;
+	return trim(explode(',', NDC_OWNER_EMAIL)[0]);
+}
+
 function ndc_mail_user(string $to, string $subject, string $body): bool {
-	$headers = ['From: Naija Draft Club <' . NDC_MAIL_FROM . '>', 'Content-Type: text/plain; charset=UTF-8'];
+	$headers = ['From: Naija Draft Club <' . NDC_MAIL_FROM . '>', 'Reply-To: ' . ndc_reply_to(), 'Content-Type: text/plain; charset=UTF-8'];
 	if (getenv('NDC_TEST')) { file_put_contents(sys_get_temp_dir() . '/ndc-mail.log', "TO: $to\nSUBJECT: $subject\n$body\n---\n", FILE_APPEND); return true; }
 	return @mail($to, mb_encode_mimeheader($subject, 'UTF-8'), $body, implode("\r\n", $headers), '-f' . NDC_MAIL_FROM);
 }
