@@ -55,7 +55,7 @@
 				<button class="primary">Save settings</button></form></div></div>
 			<div class="card" id="mailCard"><h2>📧 Email sending</h2><p class="muted" style="margin-top:0">The club's emails (welcome, password reset, payments, tournament) are sent through one of your Namecheap Private Email mailboxes. Type its address and password (the same as to log in to Private Email). The password is kept on the server and never shown again.</p>
 				<p id="mailState" class="muted">Loading…</p>
-				<form class="stack" id="mailF" autocomplete="off"><div class="grid2"><label>Mailbox<input name="user" type="email" placeholder="e.g. members@naijadraftclub.com" required></label><label>Password<input name="pass" type="password" autocomplete="new-password" placeholder=""></label></div>
+				<form class="stack" id="mailF" autocomplete="off"><div class="grid2"><label>Mailbox<input name="user" type="email" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="e.g. members@naijadraftclub.com" required></label><label>Password<input name="pass" type="password" autocomplete="new-password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder=""><small><label style="display:inline-flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" id="showPw" style="width:auto"> Show password</label></small></label></div>
 				<div class="row"><button class="primary">Save and send a test email</button><button type="button" class="small" id="mailClear">Remove</button></div><p class="err" id="mailErr"></p></form></div>`;
 		view.querySelectorAll('[data-sw]').forEach((cb) => cb.addEventListener('change', async () => {
 			if (cb.dataset.sw === 'club_open' && cb.checked && !confirm('Open the club to everyone now?')) { cb.checked = false; return; }
@@ -70,6 +70,7 @@
 			document.getElementById('mailState').innerHTML = m.active ? `<b class="good">✔ Emails go out through ${esc(m.user)}</b>` : '<b class="bad">Not set yet: emails to players may not be delivered.</b>';
 		};
 		loadMail().catch(() => {});
+		document.getElementById('showPw').onchange = (e) => { mailF.pass.type = e.target.checked ? 'text' : 'password'; };
 		mailF.addEventListener('submit', async (e) => {
 			e.preventDefault(); mailErr.textContent = '';
 			const btn = mailF.querySelector('button.primary'); btn.disabled = true; btn.textContent = 'Testing…';

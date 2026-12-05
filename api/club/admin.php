@@ -220,7 +220,7 @@ function ndc_act_admin_mail_save(array $in): void {
 	}
 	$user = strtolower(trim((string) ($in['user'] ?? '')));
 	if (!filter_var($user, FILTER_VALIDATE_EMAIL)) ndc_json(422, ['error' => 'Please type the full mailbox address, for example members@naijadraftclub.com.']);
-	$pass = (string) ($in['pass'] ?? '');
+	$pass = rtrim((string) ($in['pass'] ?? ''), "\r\n"); // a pasted password sometimes carries a line break
 	if ($pass === '' && ndc_setting('smtp_pass') === '') ndc_json(422, ['error' => 'Please type the mailbox password.']);
 	$host = trim((string) ($in['host'] ?? '')) ?: 'mail.privateemail.com';
 	$port = (int) ($in['port'] ?? 0) ?: 465;
