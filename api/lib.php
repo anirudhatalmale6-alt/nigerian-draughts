@@ -158,11 +158,16 @@ function ndc_smtp_send(array $c, string $to, string $subject, string $body, stri
 	$helo = defined('NDC_SITE') ? (parse_url(NDC_SITE, PHP_URL_HOST) ?: 'localhost') : 'localhost';
 	try {
 		$cmd(null, [220]);
-		$cmd("EHLO $helo", [250]);
-		if ($secure === 'tls') { $cmd('STARTTLS', [220]); stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT); $cmd("EHLO $helo", [250]); }
-		$cmd('AUTH LOGIN', [334]);
-		$cmd(base64_encode($c['user']), [334]);
-		$cmd(base64_encode($c['pass']), [235]);
+		$ehlo = $cmd("EHLO $helo", [250]);
+		if ($secure === 'tls') { $cmd('STARTTLS', [220]); stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT); $ehlo = $cmd("EHLO $helo", [250]); }
+		// AUTH PLAIN (what mail apps use) when the server offers it, else AUTH LOGIN.
+		if (preg_match('/^250[ -]AUTH\b[^\r\n]*\bPLAIN\b/mi', $ehlo)) {
+			$cmd('AUTH PLAIN ' . base64_encode("\0" . $c['user'] . "\0" . $c['pass']), [235]);
+		} else {
+			$cmd('AUTH LOGIN', [334]);
+			$cmd(base64_encode($c['user']), [334]);
+			$cmd(base64_encode($c['pass']), [235]);
+		}
 		$cmd('MAIL FROM:<' . $c['user'] . '>', [250]);
 		$cmd('RCPT TO:<' . $to . '>', [250, 251]);
 		$cmd('DATA', [354]);
