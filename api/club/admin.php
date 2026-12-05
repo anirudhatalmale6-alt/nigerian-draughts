@@ -227,7 +227,12 @@ function ndc_act_admin_mail_save(array $in): void {
 	$test = ['user' => $user, 'pass' => $pass !== '' ? $pass : ndc_setting('smtp_pass'), 'host' => $host, 'port' => $port, 'secure' => $port === 587 ? 'tls' : 'ssl'];
 	// Test before saving: a wrong password never replaces a working one.
 	[$ok, $info] = ndc_smtp_send($test, $user, 'Naija Draft Club: email sending works', "Hello,\n\nThis test was sent by Naija Draft Club through the mailbox $user.\nThe club's emails to players (welcome, password reset, payments, tournament) now go out through it.\n\nNaija Draft Club\n", '');
-	if (!$ok) ndc_json(422, ['error' => 'The mail server refused: ' . $info . '. Please check the mailbox address and password (the same ones you use to log in to Private Email).']);
+	if (!$ok) {
+		// Only the length of what was received is shown (to the admin who typed it), never the password: it shows
+		// when the browser filled in another saved password instead.
+		$len = mb_strlen($test['pass']);
+		ndc_json(422, ['error' => 'The mail server refused: ' . $info . ". We received a password of $len characters for $user" . ($pass === '' ? ' (the one saved before)' : '') . '. Please check the mailbox address and password (the same ones you use to log in to Private Email).']);
+	}
 	foreach (['smtp_user' => $user, 'smtp_pass' => $test['pass'], 'smtp_host' => $host, 'smtp_port' => (string) $port, 'smtp_secure' => $test['secure']] as $k => $v) ndc_set_setting($k, $v);
 	ndc_json(200, ['ok' => true, 'message' => "Saved ✔ A test email was sent to $user. All club emails now go out through this mailbox."]);
 }
