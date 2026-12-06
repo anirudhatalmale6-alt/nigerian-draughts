@@ -132,6 +132,7 @@
 				<input name="website" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
 				<p class="err" id="authErr"></p>
 				<button class="primary" type="submit">${signup ? 'Create my account' : 'Log in'}</button>
+				${signup ? '<small class="muted">We send you a welcome email. If you don\'t see it, look in your Junk or Spam folder and mark it "Not spam".</small>' : ''}
 				${signup ? '' : '<a href="#forgot" class="muted" style="font-size:.88rem">Forgot your password?</a>'}
 			</form></div>`;
 		view.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { location.hash = b.dataset.go; }));
@@ -587,7 +588,7 @@
 			${t.status === 'postponed' && me && r.players.some((p) => p.id === me.id) ? '<p class="good" style="margin:.2rem 0 .8rem"><b>✔ You are registered.</b> Your place is kept for the new dates.</p>' : ''}
 			${t.status === 'registration' ? (me
 				? (r.players.some((p) => p.id === me.id)
-					? `<p class="good" style="margin:.2rem 0 .8rem"><b>✔ You are registered.</b> We will email you your first match when registration closes. <button class="small" data-tleave="${t.id}">Leave</button></p>`
+					? `<p class="good" style="margin:.2rem 0 .8rem"><b>✔ You are registered.</b> We will email you your first match when registration closes (check your Junk folder too). Your match also shows here on this page. <button class="small" data-tleave="${t.id}">Leave</button></p>`
 					: `<p style="margin:.2rem 0 .8rem"><button class="primary" data-tjoin="${t.id}">Register free</button></p>`)
 				: `<p style="margin:.2rem 0 .8rem"><a class="btn-primary" href="#signup" data-after="#t=${t.id}" style="display:inline-block;padding:.6rem 1rem;border-radius:10px;text-decoration:none">Join the club free to register</a> <a href="#login" data-after="#t=${t.id}">Log in</a></p>`) : ''}
 			${t.schedule.length ? `<details class="sched" ${t.status !== 'finished' ? 'open' : ''}><summary>Schedule (Nigerian time)</summary><ol class="plain">${t.schedule.map((s, i) => `<li class="${t.status === 'running' && t.round === s.round ? 'now' : ''}">${i + 1 === t.schedule.length ? 'Final and 3rd place' : i + 2 === t.schedule.length ? 'Semi-finals' : 'Round ' + s.round}: <b>${esc(s.label)}</b></li>`).join('')}</ol>${t.regClose && t.status === 'registration' ? `<small class="muted">When registration closes, the draw is made and every player gets an email with their opponent and time.</small>` : ''}</details>` : ''}
